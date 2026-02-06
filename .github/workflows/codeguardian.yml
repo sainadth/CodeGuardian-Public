@@ -1,0 +1,135 @@
+# CodeGuardian GitHub Actions Workflow
+# Automatically analyze code on every push and pull request
+#
+# Setup Instructions:
+# 1. Copy this file to your repository: .github/workflows/codeguardian.yml
+# 2. Add GROQ_API_KEY to repository secrets:
+#    - Go to Settings > Secrets and variables > Actions
+#    - Click "New repository secret"
+#    - Name: GROQ_API_KEY
+#    - Value: Your Groq API key from https://console.groq.com/keys
+# 3. Push to repository - analysis will run automatically!
+
+name: CodeGuardian Analysis
+
+on:
+  # Trigger on push to main/master branches
+  push:
+    branches:
+      - main
+      - master
+      - develop
+  
+  # Trigger on pull requests
+  pull_request:
+    branches:
+      - main
+      - master
+      - develop
+  
+  # Allow manual trigger
+  workflow_dispatch:
+
+jobs:
+  analyze:
+    name: Code Analysis
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+      
+      - name: 🐍 Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+      
+      - name: 📦 Install CodeGuardian
+        run: |
+          git clone https://github.com/YOUR_USERNAME/CodeGuardian.git codeguardian
+          cd codeguardian
+          pip install -r requirements.txt
+      
+      - name: 🔍 Run CodeGuardian Analysis
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          cd codeguardian
+          # Create .env file with API key
+          echo "GROQ_API_KEY=$GROQ_API_KEY" > .env
+          echo "LLM_MODEL=llama-3.3-70b-versatile" >> .env
+          echo "USE_LLM=true" >> .env
+          
+          # Run analysis on parent repository
+          python main.py --repo ${{ github.server_url }}/${{ github.repository }} \
+            --max-files 100
+      
+      - name: 📊 Upload Analysis Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeguardian-report
+          path: codeguardian/reports/*.json
+          retention-days: 30
+      
+      - name: 💬 Comment on PR (if applicable)
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const reportPath = 'codeguardian/reports/';
+            
+            // Find the JSON report
+            const files = fs.readdirSync(reportPath);
+            const jsonFile = files.find(f => f.endsWith('.json'));
+            
+            if (!jsonFile) {
+              console.log('No report found');
+              return;
+            }
+            
+            const report = JSON.parse(fs.readFileSync(reportPath + jsonFile, 'utf8'));
+            const stats = report.statistics;
+            
+            // Create comment body
+            const body = `## 🔍 CodeGuardian Analysis Report
+            
+            **Total Issues:** ${stats.total_issues || 0}
+            
+            ### By Severity
+            ${stats.severity_critical ? `🔴 **CRITICAL:** ${stats.severity_critical}` : ''}
+            ${stats.severity_high ? `🟡 **HIGH:** ${stats.severity_high}` : ''}
+            ${stats.severity_medium ? `🔵 **MEDIUM:** ${stats.severity_medium}` : ''}
+            ${stats.severity_low ? `🟢 **LOW:** ${stats.severity_low}` : ''}
+            
+            ### By Category
+            - 🔒 Security: ${stats.category_security || 0}
+            - ✨ Quality: ${stats.category_code_quality || 0}
+            - ⚡ Performance: ${stats.category_performance || 0}
+            - 🧪 Testing: ${stats.category_testing || 0}
+            
+            📎 Full report available in artifacts
+            `;
+            
+            // Post comment
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: body
+            });
+      
+      - name: ❌ Fail if critical issues found
+        run: |
+          # Check if critical issues exist in report
+          if grep -q '"severity_critical"' codeguardian/reports/*.json; then
+            echo "::error::Critical security issues found! Review the analysis report."
+            exit 1
+          fi
+
+# Optional: Schedule regular scans
+# on:
+#   schedule:
+#     - cron: '0 0 * * 0'  # Run every Sunday at midnight

@@ -1,0 +1,47 @@
+# CodeGuardian Dependencies
+# All tools are FREE and open-source
+
+# ============================================================
+# TIER 1: Static Analysis Tools
+# ============================================================
+bandit>=1.7.5                # Python security analyzer
+semgrep>=1.45.0              # Multi-language security patterns
+pylint>=3.0.0                # Python code quality
+radon>=6.0.1                 # Complexity analysis
+coverage>=7.3.0              # Test coverage
+
+# ============================================================
+# TIER 2 & 3: LLM Integration
+# ============================================================
+groq>=0.4.1                  # Groq API client (FREE tier)
+python-dotenv>=1.0.0         # Environment variables
+
+# ============================================================
+# Core Dependencies
+# ============================================================
+pyyaml>=6.0.1                # Configuration files
+requests>=2.31.0             # HTTP requests
+colorama>=0.4.6              # Colored terminal output
+jinja2>=3.1.2                # HTML report templates
+
+# ============================================================
+# Development & Testing
+# ============================================================
+pytest>=7.4.3                # Testing framework
+pytest-cov>=4.1.0            # Coverage for tests
+black>=23.11.0               # Code formatter
+mypy>=1.7.0                  # Type checking
+
+# ============================================================
+# Optional: Enhanced Features
+# ============================================================
+# rich>=13.7.0               # Beautiful terminal formatting
+
+# ============================================================
+# Web Application (FastAPI + React)
+# ============================================================
+fastapi>=0.104.1             # FastAPI web framework
+uvicorn[standard]>=0.24.0    # ASGI server with WebSocket support
+python-multipart>=0.0.6      # File upload support
+aiofiles>=23.2.1             # Async file operations
+reportlab>=4.0.0             # PDF report generation
