@@ -1,6 +1,7 @@
 """
-Quality Agent - Code Quality & Style Analysis
-Uses Pylint for Python and Semgrep for multi-language quality checks
+Quality Agent - Multi-Language Code Quality & Style Analysis
+Supports Python, JavaScript, TypeScript, Java, Go, Rust, C/C++, and more
+Uses Pylint for Python, ESLint for JS/TS, and Semgrep for all languages
 """
 
 from typing import List, Optional, Dict, Any
@@ -8,14 +9,29 @@ from pathlib import Path
 
 from agents.base_agent import BaseAgent
 from analyzers.pylint_analyzer import PylintAnalyzer
+from analyzers.eslint_analyzer import ESLintAnalyzer
 from analyzers.semgrep_analyzer import SemgrepAnalyzer
 from core.issue import Issue
 from core.context import ProjectContext
 from llm.explanation_engine import ExplanationEngine
+from utils.language_detector import LanguageDetector
 
 
 class QualityAgent(BaseAgent):
-    """Agent for analyzing code quality and style"""
+    """
+    Multi-Language Code Quality Analysis Agent
+    
+    Supported Languages:
+    - Python (.py) - Pylint
+    - JavaScript/TypeScript (.js, .jsx, .ts, .tsx) - ESLint
+    - Java (.java) - Semgrep
+    - Go (.go) - Semgrep
+    - Rust (.rs) - Semgrep
+    - C/C++ (.c, .cpp, .h) - Semgrep
+    - Ruby (.rb) - Semgrep
+    - PHP (.php) - Semgrep
+    - All other supported languages - Semgrep
+    """
     
     def __init__(self, llm_client=None):
         """
@@ -25,7 +41,16 @@ class QualityAgent(BaseAgent):
             llm_client: Optional LLM client for enhanced explanations
         """
         super().__init__("QualityAgent")
-        self.pylint_analyzer = PylintAnalyzer()  # Python-only
+        
+        # Language-specific analyzers
+        self.pylint_analyzer = PylintAnalyzer()  # Python
+        
+        try:
+            self.eslint_analyzer = ESLintAnalyzer()  # JavaScript/TypeScript
+            self.has_eslint = True
+        except Exception:
+            self.eslint_analyzer = None
+            self.has_eslint = False
         
         # Semgrep for multi-language support
         try:
@@ -43,7 +68,9 @@ class QualityAgent(BaseAgent):
         context: Optional[ProjectContext] = None
     ) -> Dict[str, Any]:
         """
-        Analyze code quality
+        Analyze code quality (Multi-language support)
+        
+        Supports: Python, JavaScript, TypeScript, Java, Go, Rust, C/C++, Ruby, PHP, and more
         
         Args:
             file_path: Path to file to analyze
@@ -52,28 +79,46 @@ class QualityAgent(BaseAgent):
         Returns:
             Dict with issues and metrics
         """
+        # Check if file type is supported
+        if not LanguageDetector.is_supported(file_path):
+            file_ext = Path(file_path).suffix.lower()
+            return {
+                'agent': self.name,
+                'issues': [],
+                'issue_count': 0,
+                'metrics': {
+                    'tool': 'None', 
+                    'reason': f'Unsupported file type: {file_ext}'
+                }
+            }
+        
+        lang_info = LanguageDetector.get_language_info(file_path)
         file_ext = Path(file_path).suffix.lower()
         
         try:
+            # Choose appropriate tool based on file type
             if file_ext == '.py':
                 # Use Pylint for Python
                 raw_issues = self.pylint_analyzer.analyze(file_path)
                 tool_used = 'Pylint'
-            elif self.has_semgrep and file_ext in ['.js', '.jsx', '.ts', '.tsx', '.java', '.go', '.rb', '.php']:
-                # Use Semgrep for other languages (placeholder - would need specific quality rulesets)
-                # For now, return empty results for non-Python files
-                return {
-                    'agent': self.name,
-                    'issues': [],
-                    'issue_count': 0,
-                    'metrics': {'tool': 'None', 'reason': f'Quality checks for {file_ext} not yet implemented'}
-                }
+            elif file_ext in ['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs'] and self.has_eslint:
+                # Use ESLint for JavaScript/TypeScript
+                raw_issues = self.eslint_analyzer.analyze(file_path)
+                tool_used = f'ESLint ({lang_info["name"]})'
+            elif self.has_semgrep:
+                # Use Semgrep for other languages
+                # Note: Semgrep has quality rules, but fewer than security rules
+                raw_issues = self.semgrep.scan(file_path)
+                tool_used = f'Semgrep ({lang_info["name"]})'
             else:
                 return {
                     'agent': self.name,
                     'issues': [],
                     'issue_count': 0,
-                    'metrics': {'tool': 'None'}
+                    'metrics': {
+                        'tool': 'None', 
+                        'reason': 'No quality analyzer available. Install ESLint (npm) or Semgrep (pip)'
+                    }
                 }
             
             # Convert to Issue objects

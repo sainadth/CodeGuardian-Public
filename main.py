@@ -10,6 +10,10 @@ from pathlib import Path
 from colorama import init, Fore, Style
 from dotenv import load_dotenv
 
+# Set UTF-8 encoding for Windows console
+if sys.platform == 'win32':
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+
 # Load environment variables from .env file
 load_dotenv()
 

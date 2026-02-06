@@ -162,54 +162,55 @@ function ResultsPage() {
 
       {job && job.status === 'completed' && job.results && (
         <>
+          {/* Summary Cards */}
           <div className="stats-grid">
-            <div className="stat-card total">
-              <div className="stat-icon">
-                <AlertTriangle size={32} />
+            <div className="stat-card stat-total">
+              <div className="stat-icon-wrapper">
+                <AlertTriangle className="stat-icon" size={36} />
               </div>
-              <div className="stat-content">
-                <h3>{job.results.total_issues}</h3>
-                <p>Total Issues</p>
-              </div>
-            </div>
-
-            <div className="stat-card critical">
-              <div className="stat-icon">
-                <XCircle size={32} />
-              </div>
-              <div className="stat-content">
-                <h3>{job.results.critical}</h3>
-                <p>Critical</p>
+              <div className="stat-details">
+                <div className="stat-number">{job.results.total_issues}</div>
+                <div className="stat-label">Total Issues</div>
               </div>
             </div>
 
-            <div className="stat-card high">
-              <div className="stat-icon">
-                <AlertTriangle size={32} />
+            <div className="stat-card stat-critical">
+              <div className="stat-icon-wrapper">
+                <XCircle className="stat-icon" size={36} />
               </div>
-              <div className="stat-content">
-                <h3>{job.results.high}</h3>
-                <p>High</p>
-              </div>
-            </div>
-
-            <div className="stat-card medium">
-              <div className="stat-icon">
-                <TrendingUp size={32} />
-              </div>
-              <div className="stat-content">
-                <h3>{job.results.medium}</h3>
-                <p>Medium</p>
+              <div className="stat-details">
+                <div className="stat-number">{job.results.critical}</div>
+                <div className="stat-label">Critical</div>
               </div>
             </div>
 
-            <div className="stat-card low">
-              <div className="stat-icon">
-                <CheckCircle size={32} />
+            <div className="stat-card stat-high">
+              <div className="stat-icon-wrapper">
+                <AlertTriangle className="stat-icon" size={36} />
               </div>
-              <div className="stat-content">
-                <h3>{job.results.low}</h3>
-                <p>Low</p>
+              <div className="stat-details">
+                <div className="stat-number">{job.results.high}</div>
+                <div className="stat-label">High</div>
+              </div>
+            </div>
+
+            <div className="stat-card stat-medium">
+              <div className="stat-icon-wrapper">
+                <TrendingUp className="stat-icon" size={36} />
+              </div>
+              <div className="stat-details">
+                <div className="stat-number">{job.results.medium}</div>
+                <div className="stat-label">Medium</div>
+              </div>
+            </div>
+
+            <div className="stat-card stat-low">
+              <div className="stat-icon-wrapper">
+                <CheckCircle className="stat-icon" size={36} />
+              </div>
+              <div className="stat-details">
+                <div className="stat-number">{job.results.low}</div>
+                <div className="stat-label">Low</div>
               </div>
             </div>
           </div>
@@ -265,7 +266,11 @@ function ResultsPage() {
 
             <div className="issues-list">
               {filteredIssues.length === 0 ? (
-                <p className="no-issues">No issues found for this severity level</p>
+                <div className="no-issues-found">
+                  <CheckCircle size={64} className="success-icon" />
+                  <h3>{job.results.total_issues === 0 ? '🎉 Excellent! No issues found!' : 'No issues found for this severity level'}</h3>
+                  <p>{job.results.total_issues === 0 ? 'Your code looks great! All security, quality, and performance checks passed.' : 'Try selecting a different severity filter to see other issues.'}</p>
+                </div>
               ) : (
                 filteredIssues.map((issue, idx) => (
                   <div key={idx} className="issue-card">

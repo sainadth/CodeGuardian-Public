@@ -1,6 +1,7 @@
 """
 Security Agent for CodeGuardian
-Uses Bandit for Python and Semgrep for multi-language security analysis
+Multi-language security analysis supporting Python, JavaScript, TypeScript, Java, Go, Rust, C/C++, and more
+Uses Bandit for Python and Semgrep for all languages
 """
 
 from typing import Dict, Any, List, Optional
@@ -10,11 +11,27 @@ from analyzers.bandit_analyzer import BanditAnalyzer
 from analyzers.semgrep_analyzer import SemgrepAnalyzer
 from core.issue import Issue
 from llm.groq_client import GroqClient
+from utils.language_detector import LanguageDetector
 
 
 class SecurityAgent(BaseAgent):
     """
-    Security analysis agent - TIER 1 (Bandit) + TIER 2 (LLM) Hybrid
+    Multi-language Security Analysis Agent - TIER 1 (Static Analysis) + TIER 2 (LLM) Hybrid
+    
+    Supported Languages:
+    - Python (.py) - Bandit + Semgrep
+    - JavaScript (.js, .mjs, .cjs) - Semgrep
+    - TypeScript (.ts, .tsx) - Semgrep
+    - Java (.java) - Semgrep
+    - Go (.go) - Semgrep
+    - Rust (.rs) - Semgrep
+    - C/C++ (.c, .cpp, .h, .hpp) - Semgrep
+    - Ruby (.rb) - Semgrep
+    - PHP (.php) - Semgrep
+    - C# (.cs) - Semgrep
+    - Kotlin (.kt) - Semgrep
+    - Swift (.swift) - Semgrep
+    - Scala (.scala) - Semgrep
     
     Responsibilities:
     - Detect OWASP Top 10 vulnerabilities
@@ -60,34 +77,57 @@ class SecurityAgent(BaseAgent):
     
     def analyze(self, file_path: str, context: Dict[str, Any] = None) -> Dict[str, Any]:
         """
-        Analyze file for security vulnerabilities
+        Analyze file for security vulnerabilities (Multi-language support)
+        
+        Supported Languages: Python, JavaScript, TypeScript, Java, Go, Rust, C/C++, 
+                           Ruby, PHP, C#, Kotlin, Swift, Scala
         
         Args:
-            file_path: Path to file to analyze (Python, JS, TS, etc.)
+            file_path: Path to file to analyze
             context: Project context (type, criticality, etc.)
             
         Returns:
             Analysis results with issues and metrics
         """
         context = context or {}
+        
+        # Check if file type is supported
+        if not LanguageDetector.is_supported(file_path):
+            file_ext = Path(file_path).suffix.lower()
+            return {
+                'agent': self.name,
+                'issues': [],
+                'issue_count': 0,
+                'metrics': {
+                    'tool': 'None', 
+                    'reason': f'Unsupported file type: {file_ext}. Supported: {", ".join(LanguageDetector.get_all_supported_extensions())}'
+                },
+                'llm_enhanced': False
+            }
+        
+        # Get language info
+        lang_info = LanguageDetector.get_language_info(file_path)
         file_ext = Path(file_path).suffix.lower()
         
         # Choose appropriate tool based on file type
         if file_ext == '.py':
-            # Use Bandit for Python files
+            # Prefer Bandit for Python files (more Python-specific)
             scan_results = self.bandit.scan(file_path)
             tool_used = 'Bandit'
         elif self.has_semgrep:
             # Use Semgrep for all other languages
             scan_results = self.semgrep.scan(file_path)
-            tool_used = 'Semgrep'
+            tool_used = f'Semgrep ({lang_info["name"]})'
         else:
             # No suitable tool available
             return {
                 'agent': self.name,
                 'issues': [],
                 'issue_count': 0,
-                'metrics': {'tool': 'None', 'reason': 'No suitable security scanner available'},
+                'metrics': {
+                    'tool': 'None', 
+                    'reason': 'Semgrep not available. Install with: pip install semgrep'
+                },
                 'llm_enhanced': False
             }
         
@@ -240,3 +280,27 @@ Then briefly explain why in one sentence."""
             return severity_levels[current_index - 1]
         else:
             return base_severity
+    
+    def _count_by_severity(self, issues: List[Issue]) -> Dict[str, int]:
+        """
+        Count issues by severity level
+        
+        Args:
+            issues: List of Issue objects
+            
+        Returns:
+            Dictionary mapping severity levels to counts
+        """
+        counts = {
+            'CRITICAL': 0,
+            'HIGH': 0,
+            'MEDIUM': 0,
+            'LOW': 0
+        }
+        
+        for issue in issues:
+            severity = issue.severity.upper()
+            if severity in counts:
+                counts[severity] += 1
+        
+        return counts

@@ -2,10 +2,13 @@
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Languages](https://img.shields.io/badge/languages-15+-green.svg)](MULTI_LANGUAGE_SUPPORT.md)
 
 **Graduate Capstone Project - Agent³ Team**
 
 Revolutionary multi-agent system that coordinates specialist AI agents to provide comprehensive code review with security, performance, quality, and testing analysis.
+
+**🌐 Now supports 15+ programming languages:** Python, JavaScript, TypeScript, Java, Go, Rust, C/C++, Ruby, PHP, C#, Kotlin, Swift, Scala, and more!
 
 ---
 
@@ -70,14 +73,17 @@ python main.py --repo https://github.com/user/repo --max-files 50 --no-llm
 ## 📋 Features
 
 ### ✅ Phase 1 - Core Analysis
-✅ **Security Agent** - Bandit integration, OWASP Top 10 detection  
-✅ **Quality Agent** - Pylint code quality analysis  
-✅ **Performance Agent** - Radon complexity & maintainability analysis  
+✅ **Multi-Language Support** - 15+ languages (Python, JS, TS, Java, Go, Rust, C/C++, etc.)  
+✅ **Security Agent** - Bandit + Semgrep, OWASP Top 10 detection  
+✅ **Quality Agent** - Pylint + ESLint + Semgrep for code quality  
+✅ **Performance Agent** - Radon + Semgrep for complexity analysis  
 ✅ **Test Coverage Agent** - Missing test detection  
 ✅ **GitHub Repository Analysis** - Analyze entire repos with aggregate reports  
 ✅ **Groq LLM Integration** - FREE tier AI-powered explanations  
 ✅ **Context Detection** - Auto-detect project type and criticality  
 ✅ **JSON Reports** - Exportable analysis reports  
+
+📚 **[Multi-Language Guide →](MULTI_LANGUAGE_SUPPORT.md)** See all supported languages!  
 
 ### ✅ Phase 2 - Web Application (NOW LIVE! 🌐)
 ✅ **React Frontend** - Modern, responsive web interface  
@@ -142,6 +148,25 @@ TIER 3: Orchestration (LLM)
 ### Analyze Python File
 ```bash
 python main.py path/to/your_code.py
+```
+
+### Analyze JavaScript/TypeScript File
+```bash
+python main.py src/App.tsx
+python main.py api/server.js
+```
+
+### Analyze Java/Go/Rust File
+```bash
+python main.py Main.java
+python main.py main.go
+python main.py lib.rs
+```
+
+### Analyze Multi-Language Repository
+```bash
+# Automatically detects and analyzes all supported languages
+python main.py --repo https://github.com/user/multi-lang-project
 ```
 
 ### Analyze Without LLM (Faster)
@@ -294,6 +319,7 @@ python main.py examples/vulnerable_code.py
 
 ## 📚 Documentation
 
+- [Multi-Language Support Guide](MULTI_LANGUAGE_SUPPORT.md) - 15+ languages supported!
 - [Web Application Guide](WEB_APP_README.md) - Full web interface documentation
 - [GitHub Actions Setup](GITHUB_ACTIONS_SETUP.md) - CI/CD integration
 - [Full Project Details](project.md)
