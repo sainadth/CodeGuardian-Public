@@ -191,20 +191,18 @@ class QualityAgent(BaseAgent):
         
         try:
             # Generate explanation
-            explanation = self.explanation_engine.explain_issue(
-                issue=issue,
-                context=context
-            )
+            explanation = self.explanation_engine.explain_issue(issue)
             if explanation:
                 issue.llm_explanation = explanation
+                # Also set as main explanation
+                issue.explanation = explanation
             
             # Suggest fix
-            fix = self.explanation_engine.suggest_fix(
-                issue=issue,
-                context=context
-            )
+            fix = self.explanation_engine.suggest_fix(issue)
             if fix:
                 issue.llm_suggested_fix = fix
+                # Also set as main fix_suggestion
+                issue.fix_suggestion = fix
             
         except Exception as e:
             self.log(f"LLM enhancement failed: {e}", level="WARNING")

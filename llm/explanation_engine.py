@@ -20,13 +20,13 @@ class ExplanationEngine:
         """
         self.llm = llm_client or GroqClient()
     
-    def explain_issue(self, issue: Issue) -> str:
+    def explain_issue(self, issue: Issue, context: Optional[Any] = None) -> str:
         """Generate comprehensive explanation for an issue"""
         
         prompt = self._build_explanation_prompt(issue)
         return self.llm.generate(prompt, max_tokens=400)
     
-    def suggest_fix(self, issue: Issue) -> str:
+    def suggest_fix(self, issue: Issue, context: Optional[Any] = None) -> str:
         """Generate code fix suggestion"""
         
         prompt = self._build_fix_prompt(issue)

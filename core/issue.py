@@ -38,6 +38,22 @@ class Issue:
     orchestrator_notes: Optional[str] = None
     debate_summary: Optional[str] = None
     
+    @property
+    def title(self) -> str:
+        """Generate a human-readable title for the issue"""
+        # Clean up the type for display
+        return self.type.replace('_', ' ').title()
+    
+    @property
+    def description(self) -> str:
+        """Get issue description (explanation or tool message)"""
+        return self.explanation or self.tool_message
+    
+    @property
+    def recommendation(self) -> Optional[str]:
+        """Get fix recommendation"""
+        return self.fix_suggestion
+    
     def __str__(self) -> str:
         """Human-readable string representation"""
         return (
