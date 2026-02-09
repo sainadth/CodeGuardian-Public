@@ -1,6 +1,10 @@
 # CodeGuardian GitHub Actions Workflow
 # Automatically analyze code on every push and pull request
 #
+# STATUS: SUSPENDED - Workflow is currently disabled
+# To re-enable, remove the 'if: false' condition from the job below
+# and uncomment the original triggers
+#
 # Setup Instructions:
 # 1. Copy this file to your repository: .github/workflows/codeguardian.yml
 # 2. Add GROQ_API_KEY to repository secrets:
@@ -10,24 +14,23 @@
 #    - Value: Your Groq API key from https://console.groq.com/keys
 # 3. Push to repository - analysis will run automatically!
 
-name: CodeGuardian Analysis
+name: CodeGuardian Analysis (SUSPENDED)
 
 on:
-  # Trigger on push to main/master branches
-  push:
-    branches:
-      - main
-      - master
-      - develop
+  # ALL TRIGGERS SUSPENDED - only manual trigger kept for testing
+  # push:
+  #   branches:
+  #     - main
+  #     - master
+  #     - develop
   
-  # Trigger on pull requests
-  pull_request:
-    branches:
-      - main
-      - master
-      - develop
+  # pull_request:
+  #   branches:
+  #     - main
+  #     - master
+  #     - develop
   
-  # Allow manual trigger
+  # Allow manual trigger only
   workflow_dispatch:
 
 jobs:
