@@ -1,0 +1,375 @@
+/* ═══════════════════════════════════════════════════════
+   n8n-Style Execution Pipeline  –  dark frosted panel
+   ═══════════════════════════════════════════════════════ */
+
+/* ── Tracker shell ──────────────────────── */
+.n8n-tracker {
+  background: rgba(28, 28, 30, .94);
+  backdrop-filter: blur(28px) saturate(200%);
+  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  border: .5px solid rgba(255, 255, 255, .08);
+  border-radius: 18px;
+  overflow: hidden;
+  margin-bottom: 1.5rem;
+  box-shadow:
+    0 8px 48px rgba(0, 0, 0, .3),
+    inset 0 .5px 0 rgba(255, 255, 255, .06);
+}
+
+/* ── Header ─────────────────────────────── */
+.n8n-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: .85rem 1.5rem;
+  border-bottom: .5px solid rgba(255, 255, 255, .06);
+}
+.n8n-header-left {
+  display: flex; align-items: center; gap: .55rem;
+  color: rgba(255, 255, 255, .85);
+}
+.n8n-header-title {
+  font-weight: 700; font-size: .95rem;
+  letter-spacing: .01em;
+}
+.n8n-step-counter {
+  font-size: .72rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, .3);
+  background: rgba(255, 255, 255, .04);
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.n8n-header-right {
+  display: flex; align-items: center; gap: .85rem;
+}
+.n8n-current-file {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: .72rem;
+  color: rgba(100, 210, 255, .7);
+  max-width: 200px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-family: 'SF Mono', 'JetBrains Mono', monospace;
+}
+.n8n-pct {
+  font-size: .85rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, .5);
+  font-variant-numeric: tabular-nums;
+  min-width: 2.5rem;
+  text-align: right;
+}
+
+/* ── Progress bar ───────────────────────── */
+.n8n-progress-track {
+  height: 3px;
+  background: rgba(255, 255, 255, .04);
+}
+.n8n-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #0a84ff, #bf5af2, #ff375f);
+  transition: width .6s cubic-bezier(.4, 0, .2, 1);
+  border-radius: 0 2px 2px 0;
+  position: relative;
+}
+.n8n-progress-fill::after {
+  content: '';
+  position: absolute; right: 0; top: -1px; bottom: -1px;
+  width: 24px;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.35));
+  border-radius: 0 2px 2px 0;
+  animation: n8n-shimmer 1.5s ease-in-out infinite;
+}
+@keyframes n8n-shimmer {
+  0%, 100% { opacity: 0; }
+  50% { opacity: 1; }
+}
+
+/* ── Files bar ──────────────────────────── */
+.n8n-files-bar {
+  padding: .6rem 1.5rem;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 1rem;
+  border-bottom: .5px solid rgba(255, 255, 255, .04);
+  flex-wrap: wrap;
+}
+.n8n-files-label {
+  font-size: .75rem;
+  color: rgba(255, 255, 255, .35);
+  font-variant-numeric: tabular-nums;
+}
+.n8n-lang-pills { display: flex; gap: .3rem; flex-wrap: wrap; }
+.n8n-lang-pill {
+  display: inline-flex; align-items: center; gap: 2px;
+  font-size: .65rem; padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(191, 90, 242, .1);
+  color: rgba(199, 163, 235, .85);
+  border: .5px solid rgba(191, 90, 242, .18);
+}
+.n8n-lang-pill small { opacity: .55; }
+
+/* ═══════════════════════════════════════════════════════
+   PIPELINE CANVAS  –  horizontal flow
+   ═══════════════════════════════════════════════════════ */
+.n8n-canvas {
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+  padding: 1.25rem 1.25rem 1.5rem;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+
+  /* subtle dot grid bg like n8n */
+  background-image:
+    radial-gradient(circle, rgba(255,255,255,.03) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* ── Phase group ────────────────────────── */
+.n8n-phase {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+}
+.n8n-phase-label {
+  display: flex; align-items: center; gap: .35rem;
+  font-size: .65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: rgba(255, 255, 255, .3);
+  padding: 0 .4rem;
+}
+.n8n-phase-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.n8n-phase-running .n8n-phase-label  { color: #64d2ff; }
+.n8n-phase-completed .n8n-phase-label { color: #30d158; }
+.n8n-phase-failed .n8n-phase-label    { color: #ff453a; }
+
+/* Nodes stack vertically inside a phase */
+.n8n-phase-nodes {
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+}
+
+/* ── Phase connector (arrow between phases) ── */
+.n8n-phase-connector {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  padding: 0 .5rem;
+  color: rgba(255, 255, 255, .12);
+  position: relative;
+  min-height: 40px;
+}
+.n8n-conn-line {
+  width: 24px; height: 1.5px;
+  background: rgba(255, 255, 255, .08);
+  position: absolute;
+  left: 0;
+}
+.n8n-conn-completed { color: rgba(48, 209, 88, .4); }
+.n8n-conn-completed .n8n-conn-line { background: rgba(48, 209, 88, .15); }
+.n8n-conn-running   { color: rgba(0, 122, 255, .5); }
+.n8n-conn-running .n8n-conn-line   {
+  background: rgba(0, 122, 255, .2);
+  animation: n8n-flow 1.2s ease-in-out infinite;
+}
+@keyframes n8n-flow {
+  0%, 100% { opacity: .3; }
+  50% { opacity: 1; }
+}
+
+/* ═══════════════════════════════════════════════════════
+   NODE CARD  –  each individual step
+   ═══════════════════════════════════════════════════════ */
+.n8n-node {
+  position: relative;
+  min-width: 220px;
+  max-width: 280px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .025);
+  border: 1px solid transparent;
+  overflow: hidden;
+  transition: all .3s cubic-bezier(.4, 0, .2, 1);
+}
+.n8n-node:hover {
+  background: rgba(255, 255, 255, .045);
+  transform: translateY(-2px);
+}
+
+/* Accent stripe at top */
+.n8n-node-stripe {
+  height: 3px;
+  position: relative;
+  overflow: hidden;
+}
+.n8n-node-pending .n8n-node-stripe  { opacity: .2; }
+.n8n-node-completed .n8n-node-stripe { opacity: 1; }
+.n8n-node-running .n8n-node-stripe   { opacity: 1; }
+
+.n8n-stripe-sweep {
+  position: absolute; inset: 0;
+  animation: n8n-sweep 1.8s ease-in-out infinite;
+}
+@keyframes n8n-sweep {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+/* Node body */
+.n8n-node-body {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  padding: .75rem .85rem;
+}
+
+/* Icon */
+.n8n-node-icon {
+  width: 36px; height: 36px;
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+  transition: transform .3s cubic-bezier(.34, 1.56, .64, 1);
+}
+.n8n-node:hover .n8n-node-icon { transform: scale(1.1); }
+.n8n-node-pending .n8n-node-icon { opacity: .35; }
+
+/* Info */
+.n8n-node-info {
+  flex: 1;
+  display: flex; flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.n8n-node-label {
+  font-size: .82rem;
+  font-weight: 650;
+  color: rgba(255, 255, 255, .85);
+  white-space: nowrap;
+}
+.n8n-node-pending .n8n-node-label { color: rgba(255,255,255,.3); }
+.n8n-node-detail {
+  font-size: .68rem;
+  color: rgba(255, 255, 255, .3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.n8n-node-running .n8n-node-detail { color: rgba(100, 210, 255, .65); }
+.n8n-node-completed .n8n-node-detail { color: rgba(48, 209, 88, .6); }
+
+/* Meta */
+.n8n-node-meta {
+  display: flex; align-items: center; gap: .4rem;
+  flex-shrink: 0;
+}
+.n8n-issues-pill {
+  font-size: .62rem; font-weight: 700;
+  padding: 2px 7px; border-radius: 999px;
+  background: rgba(255, 159, 10, .14);
+  color: rgba(255, 214, 10, .9);
+  border: .5px solid rgba(255, 159, 10, .2);
+  font-variant-numeric: tabular-nums;
+}
+.n8n-duration {
+  font-size: .65rem;
+  color: rgba(255, 255, 255, .22);
+  font-variant-numeric: tabular-nums;
+  min-width: 1.8rem;
+  text-align: right;
+}
+
+/* Running glow halo */
+.n8n-node-glow {
+  position: absolute; inset: -1px;
+  border-radius: 14px;
+  pointer-events: none;
+  box-shadow: 0 0 16px var(--node-glow, rgba(0,122,255,.12)),
+              inset 0 0 8px var(--node-glow, rgba(0,122,255,.06));
+  animation: n8n-glow-pulse 2s ease-in-out infinite;
+}
+@keyframes n8n-glow-pulse {
+  0%, 100% { opacity: .5; }
+  50% { opacity: 1; }
+}
+
+/* Running node bg */
+.n8n-node-running {
+  background: rgba(0, 122, 255, .04);
+}
+
+/* Completed node */
+.n8n-node-completed {
+  border-color: rgba(48, 209, 88, .08);
+}
+
+/* Failed node */
+.n8n-node-failed {
+  background: rgba(255, 69, 58, .04);
+  border-color: rgba(255, 69, 58, .15);
+}
+
+/* ── Animations ───────────────────────── */
+.n8n-spin { animation: n8n-spin 1.2s linear infinite; }
+@keyframes n8n-spin { to { transform: rotate(360deg); } }
+
+.n8n-pulse { animation: n8n-pulse 1.8s ease-in-out infinite; }
+@keyframes n8n-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+
+.n8n-done-icon { color: #30d158; }
+.n8n-counter-done {
+  background: rgba(48, 209, 88, .12) !important;
+  color: rgba(48, 209, 88, .85) !important;
+}
+
+/* ═══════════════════════════════════════════════════════
+   RESPONSIVE
+   ═══════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  .n8n-canvas {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 1rem;
+  }
+  .n8n-phase { width: 100%; }
+  .n8n-phase-nodes { flex-direction: column; }
+  .n8n-node { max-width: 100%; min-width: 0; }
+
+  /* Rotate connectors vertical */
+  .n8n-phase-connector {
+    flex-direction: row;
+    align-self: flex-start;
+    padding: .35rem 0 .35rem 1.5rem;
+    min-height: 0;
+  }
+  .n8n-conn-line {
+    width: 1.5px; height: 16px;
+    position: static;
+  }
+  .n8n-phase-connector svg { transform: rotate(90deg); }
+
+  .n8n-header { flex-direction: column; gap: .5rem; align-items: flex-start; }
+  .n8n-files-bar { flex-direction: column; align-items: flex-start; gap: .5rem; }
+  .n8n-current-file { max-width: 160px; }
+}
+
+@media (max-width: 480px) {
+  .n8n-tracker { border-radius: 14px; }
+  .n8n-canvas { padding: .75rem; }
+  .n8n-node-body { padding: .6rem .7rem; gap: .5rem; }
+  .n8n-node-icon { width: 30px; height: 30px; }
+  .n8n-node-label { font-size: .78rem; }
+  .n8n-header { padding: .7rem 1rem; }
+  .n8n-files-bar { padding: .5rem 1rem; }
+  .n8n-pct { font-size: .78rem; }
+}

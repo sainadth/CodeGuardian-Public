@@ -88,7 +88,8 @@ class GitHubRepoAnalyzer:
     
     def get_source_files(self, repo_path: str, exclude_dirs: Optional[List[str]] = None) -> List[str]:
         """
-        Find all source code files in repository (multi-language)
+        Find all source code files in repository (multi-language).
+        Uses LanguageDetector for consistent language support.
         
         Args:
             repo_path: Path to repository
@@ -97,6 +98,8 @@ class GitHubRepoAnalyzer:
         Returns:
             List of source file paths
         """
+        from utils.language_detector import LanguageDetector
+
         if exclude_dirs is None:
             exclude_dirs = [
                 '.git', '__pycache__', '.venv', 'venv', 'env',
@@ -104,38 +107,6 @@ class GitHubRepoAnalyzer:
                 'dist', '*.egg-info', '.mypy_cache', '.coverage',
                 'htmlcov', 'site-packages', 'target', 'bin', 'obj'
             ]
-        
-        # Supported file extensions for various languages
-        source_extensions = {
-            # Python
-            '.py',
-            # JavaScript/TypeScript
-            '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs',
-            # Java
-            '.java',
-            # C/C++
-            '.c', '.cpp', '.cc', '.cxx', '.h', '.hpp',
-            # C#
-            '.cs',
-            # Go
-            '.go',
-            # Ruby
-            '.rb',
-            # PHP
-            '.php',
-            # Rust
-            '.rs',
-            # Kotlin
-            '.kt', '.kts',
-            # Swift
-            '.swift',
-            # Scala
-            '.scala',
-            # Shell
-            '.sh', '.bash',
-            # YAML/JSON (config files)
-            '.yaml', '.yml', '.json'
-        }
         
         source_files = []
         repo_path = Path(repo_path)
@@ -147,12 +118,12 @@ class GitHubRepoAnalyzer:
             if not file_path.is_file():
                 continue
                 
-            # Check if file extension is supported
-            if file_path.suffix.lower() not in source_extensions:
-                continue
-            
             # Check if file is in excluded directory
             if any(excluded in file_path.parts for excluded in exclude_dirs):
+                continue
+
+            # Use LanguageDetector for consistent language filtering
+            if not LanguageDetector.is_supported(str(file_path)):
                 continue
             
             source_files.append(str(file_path))

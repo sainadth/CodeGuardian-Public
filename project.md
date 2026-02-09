@@ -1,7 +1,7 @@
 # CodeGuardian: Multi-Agent Code Review & Security Analysis System
 
 **Graduate Capstone Project**  
-**Team:** Agent³  
+**Team:** Nexus  
 **Domain:** Agentic AI and Software Engineering  
 **Timeline:** 18 weeks  
 **Budget:** $0-30 (Fully achievable at $0)  

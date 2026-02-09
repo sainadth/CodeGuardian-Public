@@ -1,7 +1,6 @@
 """
 Test Coverage Agent - Multi-Language Test Coverage Analysis
-Supports Python, JavaScript, TypeScript, Java, Go, and more
-Note: Coverage analysis requires test execution and language-specific test runners
+Python: Coverage.py  |  Other languages: static test-file detection
 """
 
 from typing import List, Optional, Dict, Any
@@ -14,124 +13,170 @@ from core.context import ProjectContext
 from utils.language_detector import LanguageDetector
 
 
+# Map language -> common test file patterns
+TEST_PATTERNS = {
+    "python":     [("test_{name}", "tests/test_{name}")],
+    "javascript": [("{name}.test.js", "{name}.spec.js", "__tests__/{name}")],
+    "typescript": [("{name}.test.ts", "{name}.spec.ts", "__tests__/{name}")],
+    "jsx":        [("{name}.test.jsx", "{name}.spec.jsx")],
+    "java":       [("{name}Test.java", "test/{name}Test.java")],
+    "go":         [("{name}_test.go",)],
+    "rust":       [],  # Rust uses inline #[test]
+    "cpp":        [("test_{name}",)],
+    "c":          [("test_{name}",)],
+    "csharp":     [("{name}Tests.cs",)],
+    "ruby":       [("{name}_spec.rb", "spec/{name}_spec.rb")],
+    "php":        [("{name}Test.php",)],
+    "kotlin":     [("{name}Test.kt",)],
+    "swift":      [("{name}Tests.swift",)],
+    "scala":      [("{name}Spec.scala",)],
+    "shell":      [],
+}
+
+
 class TestCoverageAgent(BaseAgent):
     """
-    Multi-Language Test Coverage Analysis Agent
-    
-    Supported Languages:
-    - Python (.py) - Coverage.py (requires pytest/unittest)
-    - JavaScript/TypeScript (.js, .ts) - Jest/NYC (future implementation)
-    - Java (.java) - JaCoCo (future implementation)
-    - Go (.go) - go test -cover (future implementation)
-    - Other languages - Basic static analysis
-    
-    Note: Full coverage analysis requires test execution.
-    Currently provides static analysis detecting missing tests.
+    Multi-Language Test Coverage Agent
+    Python: full Coverage.py analysis
+    Others: static detection of missing test files + inline test markers
     """
-    
-    def __init__(self, llm_client=None):
-        """
-        Initialize Test Coverage Agent
-        
-        Args:
-            llm_client: Optional LLM client (not used currently)
-        """
+
+    def __init__(self, groq_api_key=None, llm_client=None):
         super().__init__("TestCoverageAgent")
         self.analyzer = CoverageAnalyzer()
-    
-    def analyze(
-        self, 
-        file_path: str, 
-        context: Optional[ProjectContext] = None
-    ) -> Dict[str, Any]:
-        """
-        Analyze test coverage (Multi-language support)
-        
-        Supports: Python (full coverage), other languages (static analysis)
-        
-        Args:
-            file_path: Path to file to analyze
-            context: Optional project context
-            
-        Returns:
-            Dict with issues and metrics
-        """
-        # Check if file type is supported
+
+    def analyze(self, file_path: str, context: Optional[ProjectContext] = None) -> Dict[str, Any]:
+        """Analyze test coverage for any supported language."""
         if not LanguageDetector.is_supported(file_path):
-            file_ext = Path(file_path).suffix.lower()
-            return {
-                'agent': self.name,
-                'issues': [],
-                'issue_count': 0,
-                'metrics': {'tool': 'None', 'reason': f'Unsupported file type: {file_ext}'}
-            }
-        
+            return self._empty(f"Unsupported: {Path(file_path).suffix}")
+
+        lang_id = LanguageDetector.detect(file_path)
         lang_info = LanguageDetector.get_language_info(file_path)
-        file_ext = Path(file_path).suffix.lower()
-        
-        # Coverage analysis is primarily for Python with Coverage.py
-        # For other languages, provide informational message
-        if file_ext != '.py':
-            return {
-                'agent': self.name,
-                'issues': [],
-                'issue_count': 0,
-                'metrics': {
-                    'tool': 'None', 
-                    'language': lang_info['name'],
-                    'reason': f'Coverage analysis for {lang_info["name"]} requires language-specific test runners and is not yet implemented. Supported: Python (Coverage.py)'
-                }
-            }
-        
+        lang_name = lang_info["name"] if lang_info else lang_id
+        ext = Path(file_path).suffix.lower()
+
         try:
-            # Run Coverage analysis
-            raw_issues = self.analyzer.analyze(file_path)
-            
-            # Convert to Issue objects
-            issues = []
-            for raw in raw_issues:
-                issue = self._create_issue(raw, file_path, context)
-                issues.append(issue)
-            
+            # Python: use Coverage.py
+            if ext == ".py":
+                raw_issues = self.analyzer.analyze(file_path)
+                issues = [self._create_issue(r, file_path) for r in raw_issues]
+                return {
+                    "agent": self.name,
+                    "issues": issues,
+                    "issue_count": len(issues),
+                    "metrics": {"tool": "Coverage.py", "files_scanned": 1},
+                }
+
+            # Other languages: static test-file detection
+            issues = self._check_test_exists(file_path, lang_id, lang_name)
+
+            # Check for inline tests (Rust #[test], Go func Test...)
+            issues.extend(self._check_inline_tests(file_path, lang_id))
+
             return {
-                'agent': self.name,
-                'issues': issues,
-                'issue_count': len(issues),
-                'metrics': {'tool': 'Coverage.py', 'files_scanned': 1}
+                "agent": self.name,
+                "issues": issues,
+                "issue_count": len(issues),
+                "metrics": {"tool": f"Static ({lang_name})", "files_scanned": 1},
             }
-            
+
         except Exception as e:
-            return {
-                'agent': self.name,
-                'issues': [],
-                'issue_count': 0,
-                'metrics': {'error': str(e)}
-            }
-    
-    def _create_issue(
-        self, 
-        raw_issue: dict, 
-        file_path: str,
-        context: Optional[ProjectContext]
-    ) -> Issue:
-        """Create Issue object from Coverage output"""
-        
-        issue = Issue(
-            type='missing-tests',
-            severity=raw_issue['severity'],
+            return {"agent": self.name, "issues": [], "issue_count": 0,
+                    "metrics": {"error": str(e)}}
+
+    def _check_test_exists(self, file_path, lang_id, lang_name):
+        """Check if a corresponding test file exists."""
+        path = Path(file_path)
+        name = path.stem
+        parent = path.parent
+        patterns = TEST_PATTERNS.get(lang_id, [])
+
+        if not patterns:
+            return []  # language has no convention or uses inline tests
+
+        for pattern_group in patterns:
+            if isinstance(pattern_group, str):
+                pattern_group = (pattern_group,)
+            for pat in pattern_group:
+                test_name = pat.format(name=name)
+                candidates = [
+                    parent / test_name,
+                    parent / "tests" / test_name,
+                    parent / "test" / test_name,
+                    parent.parent / "tests" / test_name,
+                    parent.parent / "test" / test_name,
+                ]
+                if any(c.exists() for c in candidates):
+                    return []
+
+        return [Issue(
+            type="missing_tests",
+            severity="MEDIUM",
             file_path=file_path,
-            line_number=raw_issue['line'],
+            line_number=1,
             code_snippet="",
-            tool_message=raw_issue['message'],
+            tool_message=f"No test file found for {path.name}. {lang_name} convention: {', '.join(str(p) for pg in patterns for p in (pg if isinstance(pg, tuple) else (pg,)))}",
             agent_name=self.name,
-            category='testing',
-            column=raw_issue.get('column', 0)
+            category="testing",
+            rule_id="missing_tests",
+        )]
+
+    def _check_inline_tests(self, file_path, lang_id):
+        """Check for inline test annotations (Rust, Go, etc.)."""
+        if lang_id not in ("rust", "go"):
+            return []
+
+        try:
+            with open(file_path, "r", encoding="utf-8", errors="replace") as f:
+                content = f.read()
+        except Exception:
+            return []
+
+        if lang_id == "rust" and "#[test]" in content:
+            return []  # has tests
+        if lang_id == "go" and "func Test" in content:
+            return []  # has tests
+
+        if lang_id == "rust":
+            return [Issue(
+                type="no_inline_tests",
+                severity="LOW",
+                file_path=file_path,
+                line_number=1,
+                code_snippet="",
+                tool_message="No #[test] functions found. Consider adding unit tests.",
+                agent_name=self.name,
+                category="testing",
+                rule_id="no_inline_tests",
+            )]
+        if lang_id == "go" and not file_path.endswith("_test.go"):
+            return [Issue(
+                type="no_test_file",
+                severity="LOW",
+                file_path=file_path,
+                line_number=1,
+                code_snippet="",
+                tool_message="No corresponding _test.go file found.",
+                agent_name=self.name,
+                category="testing",
+                rule_id="no_test_file",
+            )]
+        return []
+
+    def _create_issue(self, raw, file_path):
+        return Issue(
+            type="missing-tests",
+            severity=raw.get("severity", "MEDIUM"),
+            file_path=file_path,
+            line_number=raw.get("line", 1),
+            code_snippet="",
+            tool_message=raw.get("message", ""),
+            agent_name=self.name,
+            category="testing",
+            column=raw.get("column", 0),
+            rule_id="missing_tests",
         )
-        
-        # Add metadata
-        issue.metadata = {
-            'coverage': raw_issue.get('coverage', 0),
-            'tool': 'coverage'
-        }
-        
-        return issue
+
+    def _empty(self, reason):
+        return {"agent": self.name, "issues": [], "issue_count": 0,
+                "metrics": {"tool": "None", "reason": reason}}

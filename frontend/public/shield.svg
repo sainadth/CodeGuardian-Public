@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="shieldGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0a84ff"/>
+      <stop offset="50%" stop-color="#bf5af2"/>
+      <stop offset="100%" stop-color="#ff375f"/>
+    </linearGradient>
+    <linearGradient id="checkGrad" x1="20" y1="24" x2="44" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#e0e0e0"/>
+    </linearGradient>
+  </defs>
+  <!-- Shield body -->
+  <path d="M32 4 L56 14 C56 14 58 38 32 58 C6 38 8 14 8 14 L32 4Z"
+        fill="url(#shieldGrad)" stroke="rgba(255,255,255,0.2)" stroke-width="1"/>
+  <!-- Inner glow -->
+  <path d="M32 8 L52 16.5 C52 16.5 53.5 37 32 54 C10.5 37 12 16.5 12 16.5 L32 8Z"
+        fill="rgba(255,255,255,0.08)"/>
+  <!-- Checkmark -->
+  <polyline points="22,32 29,40 42,24" stroke="url(#checkGrad)" stroke-width="4.5"
+            stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

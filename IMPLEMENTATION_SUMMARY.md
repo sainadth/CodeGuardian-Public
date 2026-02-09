@@ -330,7 +330,7 @@ CodeGuardian/
 ## 📝 License & Credits
 
 - **License**: MIT
-- **Team**: Agent³ (3-person graduate capstone team)
+- **Team**: Nexus (3-person graduate capstone team)
 - **LLM Provider**: Groq (FREE tier)
 - **Static Analysis**: Bandit, Pylint, Radon, Coverage.py
 - **University**: [Your University Name]

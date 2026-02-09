@@ -3,7 +3,7 @@
 ## Project Information
 **Title:** CodeGuardian: Multi-Agent Code Review & Security Analysis System
 
-**Team Members:** Agent³ Team (3 members)
+**Team Members:** Nexus (3 members)
 
 **Project Topic:** Novel multi-agent architecture combining static analysis tools with Large Language Models (LLMs) for comprehensive code security, quality, performance, and testing analysis with AI-powered explanations and automated GitHub integration.
 

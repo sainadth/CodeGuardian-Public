@@ -160,6 +160,16 @@ class LanguageDetector:
                 'performance': ['semgrep'],
                 'coverage': ['scoverage']
             }
+        },
+        'shell': {
+            'extensions': ['.sh', '.bash'],
+            'name': 'Shell',
+            'tools': {
+                'security': ['semgrep'],
+                'quality': ['shellcheck'],
+                'performance': [],
+                'coverage': []
+            }
         }
     }
     

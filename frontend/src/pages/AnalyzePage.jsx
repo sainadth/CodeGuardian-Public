@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Github, Upload, Play, AlertCircle, Key } from 'lucide-react'
+import { Github, Upload, Play, AlertCircle, Key, Sparkles, Globe, FolderGit2 } from 'lucide-react'
 import axios from 'axios'
 
 function AnalyzePage() {
@@ -73,7 +73,7 @@ function AnalyzePage() {
             className={`tab ${activeTab === 'github' ? 'active' : ''}`}
             onClick={() => setActiveTab('github')}
           >
-            <Github size={20} />
+            <FolderGit2 size={20} />
             GitHub Repository
           </button>
           <button 
@@ -150,13 +150,13 @@ function AnalyzePage() {
             <div className="form-group">
               <label className="form-label">
                 <Upload size={18} />
-                Upload Python Files
+                Upload Code Files
               </label>
               <div className="file-upload">
                 <input
                   type="file"
                   multiple
-                  accept=".py"
+                  accept=".py,.js,.jsx,.ts,.tsx,.java,.go,.rs,.c,.cpp,.cs,.rb,.php,.kt,.swift,.scala,.sh"
                   onChange={(e) => setFiles([...e.target.files])}
                   required
                 />

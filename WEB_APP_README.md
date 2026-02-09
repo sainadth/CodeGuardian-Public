@@ -343,7 +343,7 @@ MIT License - See LICENSE file for details
 
 ## 👥 Team
 
-**Agent³ Team** - Graduate Capstone Project
+**Nexus** - Graduate Capstone Project
 
 ---
 

@@ -377,28 +377,32 @@ class PDFReportGenerator:
         title_text = f"{number}. [{issue_type}] {file_path.name}:{line_number}"
         elements.append(Paragraph(title_text, self.styles['IssueTitle']))
         
+        # Helper to escape HTML so ReportLab doesn't choke on code snippets
+        def _esc(text):
+            if not text:
+                return text
+            return str(text).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
         # Tool message
         tool_msg = issue.get('tool_message', 'No description available')
-        elements.append(Paragraph(f"<b>Description:</b> {tool_msg}", self.styles['Normal']))
+        elements.append(Paragraph(f"<b>Description:</b> {_esc(tool_msg)}", self.styles['Normal']))
         
         # Code snippet
         code_snippet = issue.get('code_snippet', '')
         if code_snippet:
-            # Escape HTML characters
-            code_snippet = code_snippet.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
             elements.append(Paragraph(f"<b>Code:</b>", self.styles['Normal']))
-            elements.append(Paragraph(code_snippet, self.styles['CodeSnippet']))
+            elements.append(Paragraph(_esc(code_snippet), self.styles['CodeSnippet']))
         
         # LLM explanation (if available)
         explanation = issue.get('explanation')
         if explanation:
-            elements.append(Paragraph(f"<b>Explanation:</b> {explanation}", self.styles['Normal']))
+            elements.append(Paragraph(f"<b>Explanation:</b> {_esc(explanation)}", self.styles['Normal']))
         
         # Fix suggestion (if available)
         fix_suggestion = issue.get('fix_suggestion')
         if fix_suggestion:
             elements.append(Paragraph(
-                f"<b>💡 Fix Suggestion:</b> {fix_suggestion}", 
+                f"<b>💡 Fix Suggestion:</b> {_esc(fix_suggestion)}", 
                 self.styles['Normal']
             ))
         

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Clock, CheckCircle, XCircle, Trash2, Eye } from 'lucide-react'
+import { Clock, CheckCircle, XCircle, Trash2, Eye, Search, FolderGit2, Loader } from 'lucide-react'
 import axios from 'axios'
 
 function JobsPage() {

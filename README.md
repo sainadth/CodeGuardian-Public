@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Languages](https://img.shields.io/badge/languages-15+-green.svg)](MULTI_LANGUAGE_SUPPORT.md)
 
-**Graduate Capstone Project - Agent³ Team**
+**Graduate Capstone Project - Nexus**
 
 Revolutionary multi-agent system that coordinates specialist AI agents to provide comprehensive code review with security, performance, quality, and testing analysis.
 
@@ -340,7 +340,7 @@ python main.py examples/vulnerable_code.py
 
 ## 👥 Team
 
-**Agent³** - 3-person graduate capstone team  
+**Nexus** - 3-person graduate capstone team  
 **Domain:** Agentic AI and Software Engineering  
 **Timeline:** 18 weeks  
 
