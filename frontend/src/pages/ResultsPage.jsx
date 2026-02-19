@@ -404,6 +404,18 @@ function ResultsPage() {
                     <span className="issue-category">{issue.category}</span>
                     {issue.agent && <span className="issue-agent">{issue.agent}</span>}
                     {issue.rule_id && <span className="issue-rule">{issue.rule_id}</span>}
+                    {issue.time_complexity && (
+                      <span className="issue-complexity" title="Time Complexity">
+                        <Gauge size={11} style={{ marginRight: 2, verticalAlign: 'middle' }} />
+                        TC: {issue.time_complexity}
+                      </span>
+                    )}
+                    {issue.space_complexity && (
+                      <span className="issue-complexity" title="Space Complexity">
+                        <BarChart3 size={11} style={{ marginRight: 2, verticalAlign: 'middle' }} />
+                        SC: {issue.space_complexity}
+                      </span>
+                    )}
                     {issue.file && (
                       <span className="issue-location">
                         <FileCode size={11} style={{ marginRight: 3, verticalAlign: 'middle' }} />
@@ -428,6 +440,13 @@ function ResultsPage() {
                     <div className="issue-recommendation">
                       <strong><Lightbulb size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Recommendation:</strong>
                       <p>{issue.recommendation}</p>
+                    </div>
+                  )}
+
+                  {issue.optimization_hint && issue.optimization_hint !== issue.recommendation && (
+                    <div className="issue-optimization">
+                      <strong><TrendingDown size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Optimization:</strong>
+                      <p>{issue.optimization_hint}</p>
                     </div>
                   )}
                 </div>

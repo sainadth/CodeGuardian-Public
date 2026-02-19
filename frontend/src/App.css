@@ -691,6 +691,33 @@
 /* ─── Issue Cards ───────────────────────────────────────────── */
 .issues-list {
   display: flex; flex-direction: column; gap: 1rem; margin-top: 1.25rem;
+  max-height: 75vh;
+  overflow-y: auto;
+  padding-right: 6px;
+  scroll-behavior: smooth;
+}
+
+/* Custom scrollbar */
+.issues-list::-webkit-scrollbar {
+  width: 8px;
+}
+.issues-list::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+}
+.issues-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.issues-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+  background-clip: padding-box;
+}
+.issues-list {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.12) rgba(255, 255, 255, 0.03);
 }
 .issue-card {
   background: var(--glass-bg);
@@ -764,6 +791,26 @@
 }
 .issue-recommendation strong { color: var(--success); }
 .issue-recommendation p { margin: .35rem 0 0; color: var(--recommendation-text); }
+
+/* Complexity badges (TC / SC) */
+.issue-complexity {
+  font-size: .68rem; padding: 2px 8px; border-radius: 6px;
+  background: rgba(94, 92, 230, .10); color: #7c5cfc; font-weight: 600;
+  letter-spacing: .3px; white-space: nowrap;
+}
+
+/* Optimization hint */
+.issue-optimization {
+  background: rgba(94, 92, 230, .06);
+  border: 1px solid rgba(94, 92, 230, .12);
+  border-radius: var(--radius-sm);
+  padding: .85rem 1rem;
+  font-size: .82rem;
+  line-height: 1.65;
+  margin-top: .5rem;
+}
+.issue-optimization strong { color: #7c5cfc; }
+.issue-optimization p { margin: .35rem 0 0; color: var(--recommendation-text); }
 
 /* Issue card left border by severity */
 .issue-card.issue-sev-critical { border-left-color: var(--danger); }

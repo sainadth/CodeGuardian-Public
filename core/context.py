@@ -5,30 +5,12 @@ Analyzes project to determine type, criticality, and other context
 
 import os
 from pathlib import Path
-from typing import Dict, Optional
-from dataclasses import dataclass
+from typing import Dict, List, Optional
 
 
-@dataclass
 class ProjectContext:
     """Represents the context of a project for analysis"""
-    
-    project_path: str = "."
-    project_type: str = "web_application"  # medical_device, financial, etc.
-    criticality: str = "medium"            # low, medium, high, critical
-    is_public: bool = False
-    data_sensitivity: str = "medium"       # low, medium, high
-    
-    # Additional metadata
-    languages: list = None  # Multiple languages in project
-    primary_language: str = "python"
-    framework: Optional[str] = None
-    
-    def __post_init__(self):
-        """Initialize after dataclass creation"""
-        if self.languages is None:
-            self.languages = []
-    
+
     def __init__(self, project_path: str = "."):
         """Initialize project context from project path"""
         self.project_path = project_path

@@ -31,6 +31,7 @@ from agents.coverage_agent import TestCoverageAgent
 from core.context import ProjectContext
 from utils.github_utils import GitHubRepoAnalyzer
 from utils.report_generator import ReportGenerator
+from llm.groq_client import GroqClient
 
 
 def print_header():
@@ -99,10 +100,18 @@ def analyze_file(file_path: str, use_llm: bool = True):
     
     # Initialize all agents
     print(f"⚙️  Initializing agents...")
-    security_agent = SecurityAgent(use_llm=use_llm)
-    quality_agent = QualityAgent()
-    performance_agent = PerformanceAgent()
-    coverage_agent = TestCoverageAgent()
+    llm_client = None
+    if use_llm:
+        try:
+            llm_client = GroqClient()
+        except Exception as e:
+            print(f"⚠️  LLM unavailable, continuing with static analysis only: {e}")
+            use_llm = False
+
+    security_agent = SecurityAgent(use_llm=use_llm, llm_client=llm_client)
+    quality_agent = QualityAgent(llm_client=llm_client, use_llm=use_llm)
+    performance_agent = PerformanceAgent(llm_client=llm_client, use_llm=use_llm)
+    coverage_agent = TestCoverageAgent(llm_client=llm_client, use_llm=use_llm)
     
     all_issues = []
     
@@ -201,6 +210,14 @@ def analyze_repository(repo_url: str, use_llm: bool = True, max_files: int = Non
         # Initialize report generator
         report_gen = ReportGenerator(repo_path, repo_info)
         
+        llm_client = None
+        if use_llm:
+            try:
+                llm_client = GroqClient()
+            except Exception as e:
+                print(f"{Fore.YELLOW}⚠️  LLM unavailable, continuing with static analysis only: {e}{Style.RESET_ALL}")
+                use_llm = False
+
         # Analyze each file
         for idx, file_path in enumerate(python_files, 1):
             rel_path = Path(file_path).relative_to(repo_path)
@@ -211,10 +228,10 @@ def analyze_repository(repo_url: str, use_llm: bool = True, max_files: int = Non
                 context = ProjectContext.detect(file_path)
                 
                 # Initialize agents
-                security_agent = SecurityAgent(use_llm=use_llm)
-                quality_agent = QualityAgent()
-                performance_agent = PerformanceAgent()
-                coverage_agent = TestCoverageAgent()
+                security_agent = SecurityAgent(use_llm=use_llm, llm_client=llm_client)
+                quality_agent = QualityAgent(llm_client=llm_client, use_llm=use_llm)
+                performance_agent = PerformanceAgent(llm_client=llm_client, use_llm=use_llm)
+                coverage_agent = TestCoverageAgent(llm_client=llm_client, use_llm=use_llm)
                 
                 all_issues = []
                 

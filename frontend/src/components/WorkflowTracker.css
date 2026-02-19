@@ -117,9 +117,10 @@
   display: flex;
   align-items: flex-start;
   gap: 0;
-  padding: 1.25rem 1.25rem 1.5rem;
+  padding: 1.5rem 2rem 1.75rem;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  justify-content: center;
 
   /* subtle dot grid bg like n8n */
   background-image:
@@ -129,7 +130,8 @@
 
 /* ── Phase group ────────────────────────── */
 .n8n-phase {
-  flex-shrink: 0;
+  flex: 1;
+  min-width: 180px;
   display: flex;
   flex-direction: column;
   gap: .5rem;
@@ -166,13 +168,13 @@
   align-items: center;
   justify-content: center;
   align-self: center;
-  padding: 0 .5rem;
+  padding: 0 1.2rem;
   color: rgba(255, 255, 255, .12);
   position: relative;
   min-height: 40px;
 }
 .n8n-conn-line {
-  width: 24px; height: 1.5px;
+  width: 36px; height: 1.5px;
   background: rgba(255, 255, 255, .08);
   position: absolute;
   left: 0;
@@ -194,8 +196,8 @@
    ═══════════════════════════════════════════════════════ */
 .n8n-node {
   position: relative;
-  min-width: 220px;
-  max-width: 280px;
+  min-width: 200px;
+  width: 100%;
   border-radius: 14px;
   background: rgba(255, 255, 255, .025);
   border: 1px solid transparent;

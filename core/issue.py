@@ -4,7 +4,24 @@ Represents a code issue found by any agent
 """
 
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Optional, List, Dict, Any
+
+
+class Severity(str, Enum):
+    """Issue severity levels. Extends str for backward-compatible comparisons."""
+    CRITICAL = "CRITICAL"
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+
+    @classmethod
+    def from_string(cls, value: str) -> "Severity":
+        """Parse a severity string, defaulting to MEDIUM for invalid values."""
+        try:
+            return cls(value.upper())
+        except (ValueError, AttributeError):
+            return cls.MEDIUM
 
 
 @dataclass
@@ -13,7 +30,7 @@ class Issue:
     
     # TIER 1: Static tool detection (Required)
     type: str                           # "SQL_INJECTION", "PEP8_VIOLATION"
-    severity: str                       # "CRITICAL", "HIGH", "MEDIUM", "LOW"
+    severity: str                       # Severity enum or string ("CRITICAL", "HIGH", "MEDIUM", "LOW")
     file_path: str
     line_number: int
     code_snippet: str
@@ -32,6 +49,9 @@ class Issue:
     fix_suggestion: Optional[str] = None
     learning_resources: Optional[List[str]] = field(default_factory=list)
     contextual_severity: Optional[str] = None
+    
+    # Analyzer metadata (TC/SC, tool-specific data)
+    metadata: Optional[Dict[str, Any]] = field(default_factory=dict)
     
     # TIER 3: Orchestrator decision (Optional)
     final_priority: Optional[int] = None
@@ -65,7 +85,7 @@ class Issue:
         """Convert to dictionary for JSON serialization"""
         return {
             'type': self.type,
-            'severity': self.severity,
+            'severity': str(self.severity),
             'file_path': self.file_path,
             'line_number': self.line_number,
             'code_snippet': self.code_snippet,
@@ -80,16 +100,21 @@ class Issue:
             'fix_suggestion': self.fix_suggestion,
             'learning_resources': self.learning_resources,
             'contextual_severity': self.contextual_severity,
+            'metadata': self.metadata,
             'final_priority': self.final_priority,
             'orchestrator_notes': self.orchestrator_notes,
         }
     
     def get_severity_score(self) -> int:
         """Get numeric severity score for sorting"""
-        severity = self.contextual_severity or self.severity
+        severity_str = self.contextual_severity or self.severity
+        try:
+            sev = Severity(severity_str.upper()) if isinstance(severity_str, str) else severity_str
+        except (ValueError, AttributeError):
+            return 0
         return {
-            'CRITICAL': 4,
-            'HIGH': 3,
-            'MEDIUM': 2,
-            'LOW': 1
-        }.get(severity.upper(), 0)
+            Severity.CRITICAL: 4,
+            Severity.HIGH: 3,
+            Severity.MEDIUM: 2,
+            Severity.LOW: 1,
+        }.get(sev, 0)

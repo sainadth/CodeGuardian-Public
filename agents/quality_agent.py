@@ -25,7 +25,7 @@ class QualityAgent(BaseAgent):
       Others      -> Semgrep (if available) + Builtin
     """
 
-    def __init__(self, groq_api_key=None, llm_client=None):
+    def __init__(self, groq_api_key=None, llm_client=None, use_llm: bool = True):
         super().__init__("QualityAgent")
 
         # Python analyzer
@@ -53,17 +53,17 @@ class QualityAgent(BaseAgent):
             self.has_semgrep = False
 
         # LLM enhancement
-        if llm_client:
-            self.explanation_engine = ExplanationEngine(llm_client)
-        elif groq_api_key:
-            try:
-                from llm.groq_client import GroqClient
-                client = GroqClient(api_key=groq_api_key)
-                self.explanation_engine = ExplanationEngine(client)
-            except Exception:
-                self.explanation_engine = None
-        else:
-            self.explanation_engine = None
+        self.explanation_engine = None
+        if use_llm:
+            if llm_client:
+                self.explanation_engine = ExplanationEngine(llm_client)
+            else:
+                try:
+                    from llm.groq_client import GroqClient
+                    client = GroqClient(api_key=groq_api_key) if groq_api_key else GroqClient()
+                    self.explanation_engine = ExplanationEngine(client)
+                except Exception:
+                    self.explanation_engine = None
 
     def analyze(self, file_path: str, context: Optional[ProjectContext] = None) -> Dict[str, Any]:
         """Analyze code quality for any supported language."""
@@ -160,8 +160,8 @@ class QualityAgent(BaseAgent):
                 rule_id=rule_id,
             )
 
-            # LLM enhancement for critical issues
-            if self.explanation_engine and issue.severity in ("HIGH", "CRITICAL"):
+            # LLM enhancement for medium+ issues
+            if self.explanation_engine and issue.severity in ("MEDIUM", "HIGH", "CRITICAL"):
                 self._enhance_with_llm(issue, context)
 
             issues.append(issue)

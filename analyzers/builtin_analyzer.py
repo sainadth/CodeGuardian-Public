@@ -526,39 +526,256 @@ class BuiltinAnalyzer:
 
     # ── Performance patterns ────────────────────────────────────────────────
     PERFORMANCE_PATTERNS = {
-        "_universal": [],
+        "_universal": [
+            {
+                "pattern": r"(?:for|while)\s+.*:\s*\n\s+.*(?:for|while)\s+.*:\s*\n\s+.*(?:for|while)\s+",
+                "type": "triple_nested_loop",
+                "message": "Triple-nested loop detected → O(n³) time complexity. Consider flattening, using matrix operations, or algorithmic redesign.",
+                "severity": "HIGH",
+                "tc": "O(n³)", "sc": "O(1)",
+                "suggestion": "Use numpy vectorized operations, itertools.product, or rethink the algorithm to reduce nesting.",
+            },
+        ],
         "python": [
+            # ── Iteration anti-patterns ──
             {
                 "pattern": r"for\s+\w+\s+in\s+range\s*\(\s*len\s*\(",
                 "type": "range_len_loop",
-                "message": "Use enumerate() instead of range(len()) for cleaner iteration.",
+                "message": "Use enumerate() instead of range(len()) for cleaner O(n) iteration.",
                 "severity": "LOW",
+                "tc": "O(n)", "sc": "O(1)",
+                "suggestion": "Replace `for i in range(len(lst))` with `for i, val in enumerate(lst)`.",
             },
             {
                 "pattern": r"\+\s*=\s*['\"]",
-                "type": "string_concatenation",
-                "message": "String concatenation in loop is O(n²). Use join() or list append.",
+                "type": "string_concatenation_loop",
+                "message": "String += in loop is O(n²) due to immutable string copies. Use ''.join() for O(n).",
                 "severity": "MEDIUM",
+                "tc": "O(n²)", "sc": "O(n)",
+                "suggestion": "Collect parts in a list and call ''.join(parts) once.",
             },
+            {
+                "pattern": r"(?:for|while)\s+.*:\s*\n\s+.*(?:for|while)\s+",
+                "type": "nested_loop",
+                "message": "Nested loop detected → O(n²). Check if a dict/set lookup can reduce to O(n).",
+                "severity": "MEDIUM",
+                "tc": "O(n²)", "sc": "O(1)–O(n)",
+                "suggestion": "Use a hash set/dict to replace one loop with O(1) lookups, reducing overall to O(n).",
+            },
+            # ── Algorithmic anti-patterns ──
+            {
+                "pattern": r"if\s+\w+\s+not\s+in\s+\w+\s*:\s*\n\s+\w+\.append",
+                "type": "list_membership_in_loop",
+                "message": "`x not in list` is O(n) per check; inside a loop → O(n²). Use a set for O(1) membership.",
+                "severity": "MEDIUM",
+                "tc": "O(n²)", "sc": "O(n)",
+                "suggestion": "Use `seen = set()` and `if x not in seen: seen.add(x)` for O(n) overall.",
+            },
+            {
+                "pattern": r"sorted\s*\([^)]+\)",
+                "type": "sort_in_loop",
+                "message": "sorted() is O(n log n). If called inside a loop it becomes O(m · n log n). Sort once or use heapq.nlargest().",
+                "severity": "MEDIUM",
+                "tc": "O(n log n) per call", "sc": "O(n)",
+                "suggestion": "Sort once before the loop, or use heapq.nlargest(k, data) for top-k in O(n log k).",
+            },
+            {
+                "pattern": r"def\s+(\w+)\s*\([^)]*\).*\n(?:.*\n)*?\s+return\s+\1\s*\(",
+                "type": "recursive_no_memo",
+                "message": "Recursive function without memoisation may have exponential O(2^n) time. Use @functools.lru_cache or iterative DP.",
+                "severity": "HIGH",
+                "tc": "O(2^n) worst case", "sc": "O(n) stack",
+                "suggestion": "Add @functools.lru_cache(maxsize=None) or convert to iterative bottom-up DP for O(n).",
+            },
+            {
+                "pattern": r"re\.compile\s*\(",
+                "type": "regex_compile_in_loop",
+                "message": "re.compile() inside a loop recompiles the pattern each iteration. Move it outside the loop.",
+                "severity": "MEDIUM",
+                "tc": "O(m) compile per iteration", "sc": "O(1)",
+                "suggestion": "Compile the regex once before the loop: `PATTERN = re.compile(...)` at module level.",
+            },
+            # ── Data-structure anti-patterns ──
+            {
+                "pattern": r"if\s+\w+\s+in\s+\w+\s*:",
+                "type": "membership_check",
+                "message": "`x in list` is O(n). If used repeatedly, convert the list to a set for O(1) lookups.",
+                "severity": "LOW",
+                "tc": "O(n) per lookup", "sc": "O(n) for set conversion",
+                "suggestion": "Convert to set: `lookup_set = set(my_list)` then `if x in lookup_set`.",
+            },
+            {
+                "pattern": r"\[.*for\s+\w+\s+in\s+range\s*\(\s*\d{6,}",
+                "type": "large_list_comprehension",
+                "message": "List comprehension over a very large range builds the entire list in memory. Use a generator expression instead.",
+                "severity": "MEDIUM",
+                "tc": "O(n)", "sc": "O(n) → O(1) with generator",
+                "suggestion": "Replace `[expr for x in range(N)]` with `(expr for x in range(N))` or use itertools.",
+            },
+            {
+                "pattern": r"copy\.deepcopy\s*\(",
+                "type": "deep_copy",
+                "message": "copy.deepcopy() is slow (recursive). Use shallow copy, dict spread, or dataclass replace if possible.",
+                "severity": "LOW",
+                "tc": "O(n) where n = object graph size", "sc": "O(n)",
+                "suggestion": "If the object has no nested mutables, use `copy.copy()` or `{**d}` for dicts.",
+            },
+            # ── Blocking / concurrency ──
             {
                 "pattern": r"time\.sleep\s*\(",
                 "type": "blocking_sleep",
                 "message": "time.sleep() blocks the thread. Use asyncio.sleep() in async code.",
                 "severity": "LOW",
+                "tc": "wall-clock delay", "sc": "O(1)",
+                "suggestion": "In async code: `await asyncio.sleep(n)`. In threads: consider `threading.Event().wait(n)`.",
+            },
+            {
+                "pattern": r"\.read\(\)\s*$",
+                "type": "read_entire_file",
+                "message": "file.read() loads entire file into memory → O(n) space. Process line-by-line for large files.",
+                "severity": "MEDIUM",
+                "tc": "O(n)", "sc": "O(n) → O(1) with line iteration",
+                "suggestion": "Use `for line in file:` to iterate lazily with O(1) memory per line.",
+            },
+            # ── Design pattern hints ──
+            {
+                "pattern": r"class\s+\w+.*:\s*\n(?:\s+.*\n){0,5}\s+def\s+__init__\s*\(self(?:,\s*\w+){8,}",
+                "type": "god_class",
+                "message": "Class __init__ has 8+ parameters — possible God Class anti-pattern. Apply Single Responsibility Principle.",
+                "severity": "MEDIUM",
+                "tc": "N/A", "sc": "N/A",
+                "suggestion": "Split into smaller classes each with a single responsibility (SRP). Consider Builder or Facade pattern.",
+            },
+            {
+                "pattern": r"(?:global\s+\w+)",
+                "type": "global_variable_perf",
+                "message": "Global variable access is slower than local access in Python. Cache in a local variable if used in a tight loop.",
+                "severity": "LOW",
+                "tc": "~2× slower than local", "sc": "O(1)",
+                "suggestion": "Assign to a local: `local_var = GLOBAL_VAR` before the loop.",
+            },
+            {
+                "pattern": r"map\s*\(\s*lambda",
+                "type": "map_lambda",
+                "message": "map(lambda ...) is less readable and marginally slower than a list comprehension.",
+                "severity": "LOW",
+                "tc": "O(n)", "sc": "O(n)",
+                "suggestion": "Replace `map(lambda x: expr, data)` with `[expr for x in data]`.",
+            },
+            {
+                "pattern": r"merged\s*=\s*merged\s*\+\s*",
+                "type": "list_concatenation_loop",
+                "message": "List concatenation with `+` in a loop creates a new list each time → O(n²). Use .extend().",
+                "severity": "MEDIUM",
+                "tc": "O(n²)", "sc": "O(n)",
+                "suggestion": "Use `merged.extend(other_list)` which is O(k) per call, or itertools.chain().",
+            },
+            {
+                "pattern": r"if\s+\w+\s+in\s+\w+\s*:\s*\n\s+\w+\[\w+\]\s*=\s*\w+\[\w+\]\s*\+",
+                "type": "manual_counter",
+                "message": "Manual dict counting pattern. Use collections.Counter or collections.defaultdict(int).",
+                "severity": "LOW",
+                "tc": "O(n)", "sc": "O(k) unique keys",
+                "suggestion": "Replace with `from collections import Counter; counts = Counter(words)`.",
+            },
+            # ── Specific algorithm detections ──
+            {
+                "pattern": r"for\s+\w+\s+in\s+range\s*\(\s*\w+\s*\)\s*:\s*\n\s+for\s+\w+\s+in\s+range\s*\(\s*\d+\s*,\s*\w+",
+                "type": "bubble_sort_pattern",
+                "message": "Bubble-sort-like O(n²) pattern detected. Python's sorted() uses Timsort at O(n log n).",
+                "severity": "HIGH",
+                "tc": "O(n²) avg & worst", "sc": "O(1)",
+                "suggestion": "Use `sorted(arr)` (Timsort, O(n log n)) or `arr.sort()` for in-place.",
+            },
+            {
+                "pattern": r"for\s+\w+\s+in\s+\w+\s*:\s*\n\s+if\s+\w+\s*==\s*\w+",
+                "type": "linear_search",
+                "message": "Linear search O(n). If the data is sorted, use bisect.bisect_left() for O(log n). For unsorted, use a set/dict.",
+                "severity": "LOW",
+                "tc": "O(n)", "sc": "O(1)",
+                "suggestion": "Sorted data: `bisect.bisect_left(data, target)`. Unsorted: convert to `set(data)` for O(1) lookup.",
+            },
+            {
+                "pattern": r"class\s+\w+[^:]*:\s*(?:\s*\"\"\"[\s\S]*?\"\"\")?(?:\s*\n\s+(?:def\s+\w+|[\w_]+\s*=)){15,}",
+                "type": "large_class",
+                "message": "Class with 15+ methods/attributes. Possible God Object anti-pattern — violates Single Responsibility Principle.",
+                "severity": "MEDIUM",
+                "tc": "N/A", "sc": "N/A",
+                "suggestion": "Apply SRP: extract related methods into separate classes. Consider Facade, Strategy, or Mediator patterns.",
+            },
+            {
+                "pattern": r"if\s+.*:\s*\n\s+if\s+.*:\s*\n\s+if\s+.*:\s*\n\s+if\s+",
+                "type": "deep_nesting",
+                "message": "4+ levels of nesting increases cyclomatic complexity. Refactor with early returns, guard clauses, or Strategy pattern.",
+                "severity": "MEDIUM",
+                "tc": "N/A", "sc": "N/A",
+                "suggestion": "Use guard clauses (early return), extract methods, or apply Strategy/State pattern to reduce nesting.",
+            },
+            {
+                "pattern": r"class\s+\w+[^:]*:(?:\s*\n\s+.*){0,3}\s+def\s+__init__\s*\([^)]*\)(?:\s*\n\s+.*){0,20}(?!.*__slots__)",
+                "type": "no_slots",
+                "message": "Class without __slots__. Each instance carries a __dict__ overhead (~64 bytes). Use __slots__ for data-heavy classes.",
+                "severity": "LOW",
+                "tc": "N/A", "sc": "~64 bytes/instance saved with __slots__",
+                "suggestion": "Add `__slots__ = ('x', 'y', 'z')` to the class body for memory savings on many instances.",
             },
         ],
         "javascript": [
             {
                 "pattern": r"document\.querySelector(?:All)?\s*\(.*\)\s*(?:.*\n)*?.*document\.querySelector",
                 "type": "redundant_dom_query",
-                "message": "Multiple DOM queries. Cache query results in a variable.",
+                "message": "Multiple DOM queries for same selector. Cache the result — DOM lookup is O(n) on the DOM tree.",
                 "severity": "LOW",
+                "tc": "O(n) per query", "sc": "O(1)",
+                "suggestion": "Cache: `const el = document.querySelector(sel);` and reuse `el`.",
             },
             {
                 "pattern": r"JSON\.parse\s*\(\s*JSON\.stringify\s*\(",
                 "type": "parse_stringify_clone",
-                "message": "JSON parse/stringify for cloning is slow. Use structuredClone().",
+                "message": "JSON parse/stringify for deep cloning is O(n) and loses functions/dates. Use structuredClone().",
                 "severity": "LOW",
+                "tc": "O(n)", "sc": "O(n)",
+                "suggestion": "Use `structuredClone(obj)` (built-in) or a library like lodash.cloneDeep().",
+            },
+            {
+                "pattern": r"\.indexOf\s*\([^)]+\)\s*(?:!==?\s*-1|>=?\s*0)",
+                "type": "indexOf_membership",
+                "message": "Array.indexOf() is O(n). For repeated checks, convert to a Set for O(1) lookups.",
+                "severity": "LOW",
+                "tc": "O(n) per call", "sc": "O(n) for Set",
+                "suggestion": "Convert: `const lookupSet = new Set(arr);` then `lookupSet.has(val)`.",
+            },
+            {
+                "pattern": r"\.includes\s*\(",
+                "type": "array_includes",
+                "message": "Array.includes() is O(n). For frequent lookups, use a Set for O(1).",
+                "severity": "LOW",
+                "tc": "O(n) per call", "sc": "O(n) for Set",
+                "suggestion": "Convert: `const s = new Set(arr);` then `s.has(val)`.",
+            },
+            {
+                "pattern": r"for\s*\([^)]*\)\s*\{[^}]*for\s*\(",
+                "type": "nested_loop_js",
+                "message": "Nested loop → O(n²). Consider using a Map/Set to reduce to O(n).",
+                "severity": "MEDIUM",
+                "tc": "O(n²)", "sc": "O(1)–O(n)",
+                "suggestion": "Use a Map or Set to index one array, then single-loop the other for O(n).",
+            },
+            {
+                "pattern": r"new\s+RegExp\s*\(",
+                "type": "regexp_in_loop",
+                "message": "new RegExp() in a loop recompiles on each iteration. Cache the regex outside.",
+                "severity": "LOW",
+                "tc": "O(m) compile per iteration", "sc": "O(1)",
+                "suggestion": "Move `const re = new RegExp(pattern);` outside the loop.",
+            },
+            {
+                "pattern": r"async\s+.*\bawait\b.*\bfor\b|\bfor\b.*\bawait\b",
+                "type": "sequential_await",
+                "message": "Sequential await in a loop. Independent promises should use Promise.all() for parallelism.",
+                "severity": "MEDIUM",
+                "tc": "O(n × latency) → O(latency) with Promise.all", "sc": "O(n)",
+                "suggestion": "Use `await Promise.all(items.map(i => asyncOp(i)))` for parallel execution.",
             },
         ],
         "typescript": [],
@@ -567,37 +784,137 @@ class BuiltinAnalyzer:
             {
                 "pattern": r"String\s*\+\s*=",
                 "type": "string_concat_loop",
-                "message": "String concatenation in loop is slow. Use StringBuilder.",
+                "message": "String += in loop creates new String objects each time → O(n²). Use StringBuilder for O(n).",
                 "severity": "MEDIUM",
+                "tc": "O(n²)", "sc": "O(n)",
+                "suggestion": "Use `StringBuilder sb = new StringBuilder(); sb.append(s);` for O(n).",
             },
             {
                 "pattern": r"synchronized\s*\(",
                 "type": "synchronized_block",
-                "message": "Synchronized block found. Ensure lock contention is minimized.",
+                "message": "Synchronized block — lock contention can degrade to O(threads × n). Consider ConcurrentHashMap or ReentrantLock.",
                 "severity": "LOW",
+                "tc": "O(n) with contention overhead", "sc": "O(1)",
+                "suggestion": "Use java.util.concurrent structures: ConcurrentHashMap, AtomicInteger, or ReentrantReadWriteLock.",
+            },
+            {
+                "pattern": r"\.contains\s*\([^)]+\).*(?:ArrayList|LinkedList|List)",
+                "type": "list_contains",
+                "message": "List.contains() is O(n). Use HashSet for O(1) membership checks.",
+                "severity": "MEDIUM",
+                "tc": "O(n) per call", "sc": "O(n) for HashSet",
+                "suggestion": "Convert: `Set<T> set = new HashSet<>(list);` then `set.contains(val)`.",
+            },
+            {
+                "pattern": r"for\s*\([^)]*\)\s*\{[^}]*for\s*\(",
+                "type": "nested_loop_java",
+                "message": "Nested loop → O(n²). Index one collection with a HashMap for O(n).",
+                "severity": "MEDIUM",
+                "tc": "O(n²)", "sc": "O(n)",
+                "suggestion": "Use a HashMap to index one collection, reducing inner loop to O(1) lookup.",
+            },
+            {
+                "pattern": r"new\s+\w+\(",
+                "type": "object_creation_in_loop",
+                "message": "Object creation inside a loop increases GC pressure. Consider object pooling or reuse.",
+                "severity": "LOW",
+                "tc": "O(n) allocations", "sc": "O(n) until GC",
+                "suggestion": "Reuse objects where possible, or pre-allocate. Consider the Flyweight pattern for many similar objects.",
             },
         ],
         "go": [
             {
                 "pattern": r"append\s*\(\s*\w+\s*,",
                 "type": "slice_append",
-                "message": "Consider pre-allocating slice with make() if size is known.",
+                "message": "Slice append may trigger reallocation (O(n) copy). Pre-allocate with make([]T, 0, capacity).",
                 "severity": "LOW",
+                "tc": "Amortized O(1), O(n) on resize", "sc": "O(n)",
+                "suggestion": "Pre-allocate: `result := make([]T, 0, expectedLen)` to avoid resizing.",
+            },
+            {
+                "pattern": r"for\s+.*range\s+.*\{[^}]*for\s+.*range",
+                "type": "nested_range_go",
+                "message": "Nested range loop → O(n²). Consider using a map for O(n).",
+                "severity": "MEDIUM",
+                "tc": "O(n²)", "sc": "O(n)",
+                "suggestion": "Index one slice into a map, then single-loop the other.",
             },
         ],
-        "rust": [],
+        "rust": [
+            {
+                "pattern": r"\.clone\(\)",
+                "type": "unnecessary_clone",
+                "message": "clone() performs a deep copy. Consider borrowing (&T) to avoid O(n) copy overhead.",
+                "severity": "LOW",
+                "tc": "O(n) where n = data size", "sc": "O(n)",
+                "suggestion": "Use references (&T) or Cow<T> to avoid cloning when possible.",
+            },
+            {
+                "pattern": r"\.collect::<Vec",
+                "type": "collect_vec",
+                "message": "Collecting into a Vec allocates. Chain iterator operations before collecting to avoid intermediate allocations.",
+                "severity": "LOW",
+                "tc": "O(n)", "sc": "O(n)",
+                "suggestion": "Chain `.filter().map().collect()` in one pass rather than multiple collects.",
+            },
+        ],
         "cpp": [
             {
                 "pattern": r"std::endl",
                 "type": "endl_usage",
-                "message": "std::endl flushes buffer. Use '\\n' for better performance.",
+                "message": "std::endl flushes the buffer (expensive I/O). Use '\\n' for better performance.",
                 "severity": "LOW",
+                "tc": "O(1) but with I/O flush overhead", "sc": "O(1)",
+                "suggestion": "Replace `std::endl` with `'\\n'` unless you specifically need a flush.",
+            },
+            {
+                "pattern": r"push_back\s*\(",
+                "type": "push_back_no_reserve",
+                "message": "push_back() may trigger reallocation. Use reserve() if size is known.",
+                "severity": "LOW",
+                "tc": "Amortized O(1), O(n) on resize", "sc": "O(n)",
+                "suggestion": "Call `vec.reserve(expected_size)` before the loop.",
+            },
+            {
+                "pattern": r"std::find\s*\(",
+                "type": "linear_find_cpp",
+                "message": "std::find() is O(n). Use std::unordered_set for O(1) average lookup.",
+                "severity": "LOW",
+                "tc": "O(n)", "sc": "O(n) for unordered_set",
+                "suggestion": "Use `std::unordered_set<T>` and `.count(val)` for O(1) average lookup.",
             },
         ],
         "c": [],
-        "csharp": [],
-        "ruby": [],
-        "php": [],
+        "csharp": [
+            {
+                "pattern": r"List<.*>\.Contains\s*\(",
+                "type": "list_contains_cs",
+                "message": "List.Contains() is O(n). Use HashSet<T> for O(1) lookups.",
+                "severity": "MEDIUM",
+                "tc": "O(n)", "sc": "O(n)",
+                "suggestion": "Convert: `var set = new HashSet<T>(list);` then `set.Contains(val)`.",
+            },
+        ],
+        "ruby": [
+            {
+                "pattern": r"\.include\?\s*\(",
+                "type": "array_include_ruby",
+                "message": "Array#include? is O(n). Use a Set for O(1) lookups.",
+                "severity": "LOW",
+                "tc": "O(n)", "sc": "O(n) for Set",
+                "suggestion": "Convert: `lookup = Set.new(array)` then `lookup.include?(val)`.",
+            },
+        ],
+        "php": [
+            {
+                "pattern": r"in_array\s*\(",
+                "type": "in_array_php",
+                "message": "in_array() is O(n). Use array_flip() + isset() for O(1) lookups on large arrays.",
+                "severity": "LOW",
+                "tc": "O(n)", "sc": "O(n) for flip",
+                "suggestion": "Flip: `$lookup = array_flip($arr);` then `isset($lookup[$val])`.",
+            },
+        ],
         "kotlin": [],
         "swift": [],
         "scala": [],
@@ -651,11 +968,14 @@ class BuiltinAnalyzer:
         except Exception:
             return []
 
+        full_text = "".join(lines)
         issues = []
         seen = set()  # deduplicate by (type, line)
 
+        # Pass 1: single-line patterns (no \n literal in pattern)
+        single_line_patterns = [p for p in patterns if "\\n" not in p["pattern"] and "\n" not in p["pattern"]]
         for i, line_text in enumerate(lines, 1):
-            for p in patterns:
+            for p in single_line_patterns:
                 if re.search(p["pattern"], line_text):
                     key = (p["type"], i)
                     if key in seen:
@@ -681,6 +1001,43 @@ class BuiltinAnalyzer:
                         "category": category,
                         "tool": "builtin",
                         "rule_id": p["type"],
+                        "time_complexity": p.get("tc", ""),
+                        "space_complexity": p.get("sc", ""),
+                        "optimization_hint": p.get("suggestion", ""),
                     })
+
+        # Pass 2: multiline patterns (patterns containing \n or \\n for newlines)
+        multi_line_patterns = [p for p in patterns if "\\n" in p["pattern"] or "\n" in p["pattern"]]
+        for p in multi_line_patterns:
+            for match in re.finditer(p["pattern"], full_text):
+                # Find the line number of the match start
+                line_num = full_text[:match.start()].count("\n") + 1
+                key = (p["type"], line_num)
+                if key in seen:
+                    continue
+                seen.add(key)
+
+                start = max(0, line_num - 2)
+                end = min(len(lines), line_num + 3)
+                snippet_lines = []
+                for j in range(start, end):
+                    snippet_lines.append(f"{j+1:4d} {lines[j].rstrip()}")
+                snippet = "\n".join(snippet_lines)
+
+                issues.append({
+                    "type": p["type"],
+                    "severity": p["severity"],
+                    "line": line_num,
+                    "column": 0,
+                    "code": snippet,
+                    "message": p["message"],
+                    "confidence": "MEDIUM",
+                    "category": category,
+                    "tool": "builtin",
+                    "rule_id": p["type"],
+                    "time_complexity": p.get("tc", ""),
+                    "space_complexity": p.get("sc", ""),
+                    "optimization_hint": p.get("suggestion", ""),
+                })
 
         return issues

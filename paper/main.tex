@@ -1,0 +1,316 @@
+%%
+%% This is file `main.tex',
+%% CodeGuardian: A Multi-Agent AI System for Comprehensive Code Review and Security Analysis
+%% ACM sigconf format - Texas A&M University – Corpus Christi
+%%
+
+\documentclass[sigconf,nonacm]{acmart}
+
+%% Rights / metadata  %%
+\copyrightyear{2026}
+\acmYear{2026}
+
+%% Bibliography style
+\bibliographystyle{ACM-Reference-Format}
+
+%%% Packages %%%
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{balance}
+
+\begin{document}
+
+%%% ---- Title ---- %%%
+\title{CodeGuardian: A Multi-Agent AI System for Comprehensive Code Review and Security Analysis}
+
+%%% ---- Authors ---- %%%
+\author{Sainadth Pagadala}
+\affiliation{%
+  \institution{Texas A\&M University -- Corpus Christi}
+  \department{Department of Computer Science}
+  \streetaddress{College of Engineering and Computer Science}
+  \city{Corpus Christi}
+  \state{Texas}
+  \country{USA}
+}
+\email{spagadala@islander.tamucc.edu}
+
+\author{Isha Rakeshkumar Pathak}
+\affiliation{%
+  \institution{Texas A\&M University -- Corpus Christi}
+  \department{Department of Computer Science}
+  \streetaddress{College of Engineering and Computer Science}
+  \city{Corpus Christi}
+  \state{Texas}
+  \country{USA}
+}
+\email{ipathak@islander.tamucc.edu}
+
+\author{Suhas Shekhar Deore}
+\affiliation{%
+  \institution{Texas A\&M University -- Corpus Christi}
+  \department{Department of Computer Science}
+  \streetaddress{College of Engineering and Computer Science}
+  \city{Corpus Christi}
+  \state{Texas}
+  \country{USA}
+}
+\email{sdeore@islander.tamucc.edu}
+
+%%% ---- Abstract ---- %%%
+\begin{abstract}
+Modern software systems are growing in scale and complexity, making manual code review increasingly insufficient for ensuring security, quality, and performance. Existing automated analysis tools address individual dimensions in isolation, producing fragmented results with high false-positive rates and lacking contextual understanding. In this paper, we present \textbf{CodeGuardian}, a multi-agent AI system that coordinates four specialized analysis agents---Security, Code Quality, Performance, and Test Coverage---to deliver comprehensive, context-aware code review. CodeGuardian integrates established static analysis tools (Bandit, Semgrep, Pylint, Radon, Coverage.py) with Large Language Model (LLM)-powered explanations via the Groq API to generate actionable, human-readable recommendations. The system supports 15+ programming languages and provides a production-ready platform featuring a React-based web interface, RESTful API, and GitHub Actions CI/CD integration. We define two primary research questions: (1)~How can a multi-agent architecture effectively coordinate specialized code analysis agents to produce comprehensive recommendations? and (2)~To what extent does augmenting static analysis with LLM-generated explanations improve the actionability of code review results? This paper presents our introduction and a survey of related work spanning LLM-based vulnerability detection, static analysis, multi-agent systems, and DevSecOps practices.
+\end{abstract}
+
+%%% ---- Keywords ---- %%%
+\keywords{multi-agent systems, code review, static analysis, security vulnerability detection, large language models, DevSecOps, software quality assurance}
+
+\maketitle
+
+%%%========================================================================
+%%% SECTION 1: INTRODUCTION
+%%%========================================================================
+\section{Introduction}
+\label{sec:introduction}
+
+Software systems have become the backbone of modern society, powering critical infrastructure in healthcare, finance, transportation, and communication. As these systems grow in scale and complexity---with modern applications often comprising millions of lines of code written in multiple programming languages---ensuring their security, quality, and reliability has emerged as one of the most pressing challenges in software engineering~\cite{sadowski2018lessons, li2024enhancing}. In 2024 alone, over 40,000 Common Vulnerabilities and Exposures (CVEs) were publicly reported, underscoring the magnitude of the security landscape that development teams must navigate. The financial consequences of failing to address these vulnerabilities are severe: according to IBM's 2023 Cost of a Data Breach Report, the average cost of a data breach reached \$4.45 million, with organizations requiring an average of 200 days to identify and contain critical vulnerabilities.
+
+Manual code review remains a cornerstone of software quality assurance, yet it is increasingly inadequate in the face of modern development velocity. Studies indicate that code reviews consume 20--40\% of total development time~\cite{sadowski2018lessons}, and even experienced reviewers miss up to 60\% of security vulnerabilities during manual inspection. The adoption of agile methodologies and DevOps practices has dramatically accelerated the pace of software delivery, with many organizations deploying code multiple times per day. This velocity creates a widening gap between the volume of code being produced and the capacity to thoroughly review it for security flaws, performance bottlenecks, and quality issues.
+
+Automated code analysis tools have emerged to address this gap, but they suffer from significant limitations. Traditional static analysis tools such as Bandit~\cite{bandit}, Pylint, and Semgrep~\cite{semgrep} excel at pattern-based detection of known vulnerability types and coding standard violations. However, these tools typically operate in isolation, each addressing only a single dimension of code quality. A security analyzer may flag a vulnerability without considering its performance implications, while a quality checker may suggest refactoring that inadvertently introduces security risks. Furthermore, static analysis tools are well-documented to produce high false-positive rates---often ranging from 30\% to 50\%---which leads to developer fatigue and the eventual dismissal of legitimate warnings~\cite{habib2018many, johnson2013don}.
+
+The advent of Large Language Models (LLMs) has opened new possibilities for intelligent code analysis. Models such as GPT-4, Code Llama, and LLaMA 3.1 have demonstrated remarkable capabilities in understanding code semantics, detecting vulnerabilities, and generating human-readable explanations~\cite{pearce2023examining, li2024enhancing, ye2024large}. However, LLM-based approaches have their own limitations: they can hallucinate---generating plausible but incorrect analysis results---and they lack the deterministic precision of rule-based static analyzers. Moreover, most existing research focuses on using LLMs as standalone analysis tools rather than complementing traditional analyzers.
+
+In parallel, multi-agent systems have emerged as a promising paradigm in software engineering. Systems like ChatDev~\cite{qian2024chatdev} and MetaGPT~\cite{hong2024metagpt} have demonstrated that coordinating multiple specialized AI agents can produce outcomes superior to single-agent approaches. However, these systems have primarily focused on code \emph{generation} rather than code \emph{review and analysis}, leaving a significant gap in the literature.
+
+To address these limitations, we present \textbf{CodeGuardian}, a multi-agent AI system that coordinates four specialized analysis agents to deliver comprehensive, context-aware code review. CodeGuardian's key innovation lies in its hybrid architecture that combines the deterministic precision of established static analysis tools with the contextual understanding and explanation capabilities of LLMs. Each specialist agent---Security, Code Quality, Performance, and Test Coverage---employs domain-specific static analyzers to identify issues, which are then augmented with LLM-generated explanations to provide actionable, human-readable recommendations to developers. The system supports analysis of 15+ programming languages and integrates seamlessly into modern development workflows through a React-based web interface, RESTful API backend, and GitHub Actions CI/CD pipeline.
+
+To guide our research, we define the following research questions:
+
+\begin{itemize}
+    \item \textbf{RQ1:} How can a multi-agent architecture effectively coordinate specialized code analysis agents to produce comprehensive, conflict-aware recommendations across security, quality, performance, and testing dimensions?
+    \item \textbf{RQ2:} To what extent does augmenting static analysis findings with LLM-generated explanations improve the actionability and developer comprehension of code review results compared to traditional static analysis tools alone?
+    \item \textbf{RQ3:} How does context-aware severity assessment---adjusting priorities based on project type and criticality---impact the relevance of generated code review recommendations?
+\end{itemize}
+
+The key contributions of this work are as follows:
+\begin{enumerate}
+    \item A \textbf{multi-agent system architecture} that orchestrates four specialized analysis agents (Security, Quality, Performance, and Test Coverage) for holistic code review, with mechanisms for cross-dimensional conflict detection and resolution.
+    \item \textbf{Hybrid analysis methodology} that combines established static analysis tools (Bandit, Semgrep, Pylint, Radon, and Coverage.py) with free-tier LLM capabilities (Groq API with LLaMA 3.1) for generating context-aware, human-readable explanations and fix suggestions.
+    \item \textbf{Multi-language support} spanning 15+ programming languages including Python, JavaScript, TypeScript, Java, Go, Rust, C/C++, Ruby, PHP, and C\#, enabling analysis of diverse real-world codebases.
+    \item A \textbf{production-ready platform} with a React-based web interface, FastAPI backend, and GitHub Actions CI/CD integration, demonstrating practical applicability beyond academic research.
+\end{enumerate}
+
+The remainder of this paper is organized as follows. Section~\ref{sec:related} presents a comprehensive survey of related work spanning LLM-based code analysis, static analysis tools, multi-agent systems for software engineering, and DevSecOps practices. Subsequent parts of this project will detail our system design and methodology, implementation, and evaluation results.
+
+%%%========================================================================
+%%% SECTION 2: RELATED WORKS
+%%%========================================================================
+\section{Related Works}
+\label{sec:related}
+
+In this section, we review existing research relevant to CodeGuardian's design and objectives. We organize our review into four thematic areas: (1)~LLM-based code analysis and vulnerability detection, (2)~static analysis tools and automated code review, (3)~multi-agent systems for software engineering, and (4)~DevSecOps and practical security integration. For each work, we summarize the approach, identify similarities with CodeGuardian (pros), and highlight key differences (cons).
+
+%% ---- 2.1 LLM-Based ---- %%
+\subsection{LLM-Based Code Analysis and Vulnerability Detection}
+
+The application of Large Language Models to software security and code analysis has grown significantly in recent years, with researchers exploring their capabilities in vulnerability detection, code repair, and automated review.
+
+Pearce et al.~\cite{pearce2023examining} conducted a comprehensive evaluation of LLMs in zero-shot vulnerability repair, assessing whether models such as GPT-3.5, GPT-4, and Code Llama could automatically fix security vulnerabilities without task-specific fine-tuning. Their study covered multiple vulnerability types from the Common Weakness Enumeration (CWE) taxonomy, including buffer overflows, injection flaws, and authentication bypasses. The authors found that while LLMs could successfully repair certain categories of vulnerabilities, their performance varied significantly across vulnerability types and programming languages. CodeGuardian shares the goal of leveraging LLMs for security-related code analysis, particularly in generating explanations and fix suggestions for detected vulnerabilities. However, unlike Pearce et al.'s approach, which relies solely on LLMs for both detection and repair, CodeGuardian employs a hybrid strategy where static analysis tools (Bandit, Semgrep) handle deterministic vulnerability detection while LLMs are used exclusively for augmenting findings with contextual explanations---thereby mitigating the hallucination risks inherent in pure LLM-based detection.
+
+Thapa et al.~\cite{thapa2022transformer} investigated the application of transformer-based language models, including CodeBERT, RoBERTa, and GPT-2, for binary vulnerability classification in source code. Their approach involved fine-tuning these pre-trained models on datasets of vulnerable and non-vulnerable code functions, achieving state-of-the-art precision in vulnerability detection. The study demonstrated that transformer architectures could capture complex code semantics beyond the capabilities of traditional pattern-matching tools. CodeGuardian's use of LLMs for code understanding shares a similar motivation of leveraging deep learning to enhance code analysis. However, Thapa et al.'s approach requires substantial training data for fine-tuning, whereas CodeGuardian uses off-the-shelf LLMs (LLaMA 3.1 via Groq) in a zero-shot or few-shot configuration, eliminating the need for labeled vulnerability datasets. Furthermore, their work focuses exclusively on vulnerability classification without providing multi-dimensional analysis across quality, performance, and testing concerns.
+
+Li et al.~\cite{li2024enhancing} presented a comprehensive study on leveraging LLMs for both vulnerability detection and automated repair, evaluating models across a diverse set of real-world vulnerability benchmarks. Their findings highlighted that LLMs performed particularly well when provided with contextual information about the codebase, such as function dependencies and data flow patterns. CodeGuardian adopts a similar philosophy of providing context to the LLM through its context detection module, which identifies project type, file purpose, and criticality level before generating explanations. However, Li et al.'s system operates as a single monolithic agent, lacking CodeGuardian's multi-agent coordination that allows specialized analysis across different quality dimensions simultaneously.
+
+Ye et al.~\cite{ye2024large} conducted a systematic evaluation of large language models for code-related tasks, including code understanding, generation, and analysis. Their study compared multiple state-of-the-art models across standardized benchmarks and found that model performance varies significantly based on the specific code task, programming language, and prompting strategy. This work provides important empirical evidence supporting CodeGuardian's architectural decision to use LLMs as an augmentation layer rather than the primary analysis engine. While Ye et al. focused on benchmarking LLM capabilities across general code tasks, CodeGuardian applies these insights in a practical system that pairs LLM strengths (contextual understanding, explanation generation) with static analysis strengths (deterministic detection, known-pattern matching) for a robust hybrid approach.
+
+%% ---- 2.2 Static Analysis ---- %%
+\subsection{Static Analysis and Automated Code Review}
+
+Static analysis has been a cornerstone of automated software quality assurance for decades, with tools ranging from simple linters to sophisticated interprocedural analyzers.
+
+Sadowski et al.~\cite{sadowski2018lessons} documented the lessons learned from building and deploying static analysis tools at Google, providing invaluable insights into the practical challenges of large-scale automated code review. Their key findings include the importance of low false-positive rates for developer adoption, the need for actionable and context-specific warnings, and the value of integrating analysis into the developer's existing workflow. Notably, Google eventually deprecated standalone analysis tools in favor of deeply integrated review-time checks that provide findings precisely when developers need them. CodeGuardian aligns with these principles by prioritizing actionable findings with LLM-generated explanations and by offering CI/CD integration through GitHub Actions for workflow-embedded analysis. However, while Google's approach was optimized for a single organization's internal toolchain, CodeGuardian is designed as a general-purpose, open-source platform suitable for diverse development teams and technology stacks.
+
+Habib and Pradel~\cite{habib2018many} conducted a rigorous empirical study evaluating the effectiveness of static bug detectors, including FindBugs, SpotBugs, and Error Prone, against a ground-truth dataset of real bugs. Their findings revealed that these tools detected only 2--20\% of known bugs, with significant variation across bug categories and a notable number of false positives. This study provides critical motivation for CodeGuardian's multi-tool integration approach: by combining multiple static analysis tools (Bandit for Python security, Semgrep for multi-language pattern matching, Pylint for code quality, Radon for complexity analysis), CodeGuardian aims to increase overall detection coverage beyond what any single tool can achieve. The key difference is that Habib and Pradel's work focuses on quantifying the problem without proposing solutions for intelligent multi-tool integration, whereas CodeGuardian implements a coordinated agent-based framework for aggregate analysis.
+
+Johnson et al.~\cite{johnson2013don} investigated why developers do not consistently use static analysis tools, conducting a survey and interview study with professional developers. Their findings identified key barriers including excessive false positives, lack of meaningful explanations for flagged issues, poor integration with development workflows, and the difficulty of understanding and acting on tool output. CodeGuardian directly addresses these barriers: it employs LLM-generated explanations to make findings understandable and actionable, provides a modern web interface for intuitive interaction, integrates with GitHub Actions for seamless CI/CD workflow adoption, and applies context-aware severity assessment to reduce false-positive burden. While Johnson et al.'s work is diagnostic rather than prescriptive, it provides the empirical foundation for several of CodeGuardian's key design decisions.
+
+Guo et al.~\cite{guo2025repoaudit} introduced RepoAudit, an autonomous LLM-agent for repository-level code auditing that represents one of the most closely related systems to CodeGuardian. RepoAudit uses an LLM agent to autonomously navigate repository structures, identify relevant code patterns, and generate security audit reports. The system demonstrated remarkable capability in understanding complex codebases and identifying subtle vulnerabilities that traditional static analyzers miss. CodeGuardian shares RepoAudit's goal of repository-level analysis with AI-powered agents. However, RepoAudit operates as a single general-purpose agent, whereas CodeGuardian employs multiple specialized agents---each with domain-specific tools and expertise---enabling deeper analysis in each quality dimension. Furthermore, RepoAudit focuses exclusively on security auditing, while CodeGuardian provides multi-dimensional analysis spanning security, quality, performance, and test coverage.
+
+%% ---- 2.3 Multi-Agent ---- %%
+\subsection{Multi-Agent Systems for Software Engineering}
+
+The application of multi-agent systems to software engineering tasks has gained significant momentum following the success of LLM-based agents in various domains.
+
+Qian et al.~\cite{qian2024chatdev} introduced ChatDev, a groundbreaking multi-agent system where LLM-powered agents communicate through structured dialogues to collaboratively develop software. In ChatDev, agents assume specialized roles---including CEO, CTO, programmer, reviewer, and tester---that mirror a real-world software company's organizational structure. The agents interact through a waterfall-style development process, progressing from design to coding to testing through natural language conversations. ChatDev demonstrated that multi-agent collaboration could produce functional software systems with quality comparable to that of individual developer efforts. CodeGuardian draws direct inspiration from ChatDev's role-based agent specialization, with each of its agents (Security, Quality, Performance, Coverage) possessing domain-specific expertise and analysis tools. However, a fundamental difference lies in the application domain: ChatDev targets code \emph{generation}, whereas CodeGuardian focuses on code \emph{review and analysis}. Additionally, ChatDev's agents collaborate on building software, while CodeGuardian's agents independently analyze code and their findings are aggregated and reconciled by the orchestration layer.
+
+Hong et al.~\cite{hong2024metagpt} proposed MetaGPT, a meta-programming framework for multi-agent collaborative software development. MetaGPT assigns standardized operating procedures (SOPs) to agents taking different roles, enforcing structured communication through shared message pools and role-based access controls. By incorporating human-like project management practices, MetaGPT achieved more coherent and higher-quality software outputs compared to unstructured agent collaboration. CodeGuardian adopts a similar philosophy of role-based agent specialization with structured communication protocols. However, MetaGPT targets software generation and project management, not quality assurance, and does not integrate traditional static analysis tools. CodeGuardian's novelty lies in its hybrid approach of combining agent-based coordination with established analysis tools for code review rather than code creation.
+
+Du et al.~\cite{du2024multi} explored multi-agent debate as a mechanism for improving the factual accuracy and reasoning quality of LLM outputs. Their work demonstrated that having multiple LLM agents independently analyze a problem and then engage in structured debate significantly reduces errors and hallucinations compared to single-agent approaches. This principle directly motivates CodeGuardian's multi-agent architecture: rather than relying on a single LLM for code analysis, CodeGuardian distributes analysis across specialized agents, each equipped with domain-specific tools, to reduce blind spots and provide more comprehensive coverage. The key difference is that Du et al.'s work addresses general-purpose reasoning tasks, while CodeGuardian applies the multi-agent paradigm specifically to the domain of code review and security analysis with integration of external static analysis tools.
+
+Islam and Bhatt~\cite{islam2024mapcoder} introduced MapCoder, a multi-agent system for competitive programming that uses agents for planning, code generation, debugging, and testing. The system demonstrated strong performance on competitive programming benchmarks by decomposing complex problems into agent-specific subtasks. While MapCoder shares CodeGuardian's multi-agent decomposition strategy, it focuses on competitive programming problem-solving rather than code review. CodeGuardian applies the agent specialization concept to the distinct domain of software quality assurance, where agents are equipped with established static analysis tools rather than relying solely on LLM-based analysis.
+
+%% ---- 2.4 DevSecOps ---- %%
+\subsection{DevSecOps and Practical Security Integration}
+
+The integration of security practices into DevOps workflows---commonly known as DevSecOps---has become increasingly critical as organizations adopt continuous integration and deployment.
+
+Shen et al.~\cite{shen2024anything} conducted a comprehensive characterization of in-the-wild jailbreak prompts targeting Large Language Models, cataloging attack strategies and evaluating their effectiveness across multiple LLM families. Their work demonstrated that LLMs remain vulnerable to adversarial manipulation, with significant implications for systems that rely on LLMs for security-critical tasks. This research is highly relevant to CodeGuardian's design, as it highlights the risks of over-reliance on LLMs for security analysis. CodeGuardian mitigates these risks through its hybrid architecture: static analysis tools provide the primary, deterministic vulnerability detection, while LLMs are constrained to an explanation and advisory role---reducing the impact of potential LLM manipulation or hallucination on security findings.
+
+Sun et al.~\cite{sun2023enhanced} proposed an enhanced vulnerability detection approach using a heterogeneous encoding ensemble that combines multiple code representation techniques---abstract syntax trees (ASTs), control flow graphs (CFGs), and token sequences---to improve detection accuracy beyond what any single representation achieves. Their ensemble methodology demonstrated improved precision and recall across diverse vulnerability types. CodeGuardian shares this ensemble philosophy of combining multiple analysis techniques for improved results. However, while Sun et al. focus on ML-based encoding techniques for vulnerability classification, CodeGuardian implements its ensemble approach at the tool and agent level, integrating multiple established static analyzers with LLM-powered explanations for a practically deployable system.
+
+Xu et al.~\cite{xu2024enhancing} addressed the critical challenge of detecting 1-day vulnerabilities in third-party library reuse through code patch analysis. Their approach analyzes security patches released for known vulnerabilities and identifies codebases that have not yet applied these patches, enabling proactive vulnerability management. This work addresses a dimension of software security---supply chain vulnerability---that is complementary to CodeGuardian's source code analysis capabilities. While CodeGuardian focuses on detecting vulnerabilities within the application code itself through static analysis and LLM-powered review, Xu et al.'s approach examines the dependency chain. Future versions of CodeGuardian could integrate similar patch analysis techniques to extend its coverage to supply chain security concerns.
+
+Shah et al.~\cite{shah2024stackeval} introduced StackEval, a benchmark for evaluating LLMs in coding assistance scenarios, providing standardized metrics for assessing model performance in real-world development tasks. Their work demonstrated significant variation in LLM capabilities across different coding assistance modalities, including code completion, bug detection, and explanation generation. CodeGuardian's LLM integration strategy benefits from the insights provided by StackEval's benchmarking methodology, particularly regarding the selection of appropriate LLM models for specific code analysis tasks. The key difference is that StackEval serves as a benchmarking framework, whereas CodeGuardian is an end-to-end production system that applies LLMs within a multi-agent analysis pipeline.
+
+%% ---- Table: Summary ---- %%
+\subsection{Summary of Related Work}
+
+Table~\ref{tab:related-summary} provides a comparative summary of the reviewed approaches against CodeGuardian's key features.
+
+\begin{table*}[t]
+\caption{Comparative summary of related work. \checkmark indicates presence of the feature; -- indicates absence.}
+\label{tab:related-summary}
+\small
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Approach} & \textbf{Multi-Agent} & \textbf{LLM-Based} & \textbf{Static Analysis} & \textbf{Multi-Dimension} & \textbf{Multi-Language} & \textbf{CI/CD} \\
+\midrule
+Pearce et al.~\cite{pearce2023examining} & -- & \checkmark & -- & -- & \checkmark & -- \\
+Thapa et al.~\cite{thapa2022transformer} & -- & \checkmark & -- & -- & -- & -- \\
+Li et al.~\cite{li2024enhancing} & -- & \checkmark & -- & -- & \checkmark & -- \\
+Ye et al.~\cite{ye2024large} & -- & \checkmark & -- & -- & \checkmark & -- \\
+Sadowski et al.~\cite{sadowski2018lessons} & -- & -- & \checkmark & -- & -- & \checkmark \\
+Habib \& Pradel~\cite{habib2018many} & -- & -- & \checkmark & -- & \checkmark & -- \\
+Johnson et al.~\cite{johnson2013don} & -- & -- & \checkmark & -- & -- & -- \\
+Guo et al.~\cite{guo2025repoaudit} & -- & \checkmark & -- & -- & \checkmark & -- \\
+Qian et al.~\cite{qian2024chatdev} & \checkmark & \checkmark & -- & -- & -- & -- \\
+Hong et al.~\cite{hong2024metagpt} & \checkmark & \checkmark & -- & -- & -- & -- \\
+Du et al.~\cite{du2024multi} & \checkmark & \checkmark & -- & -- & -- & -- \\
+Islam \& Bhatt~\cite{islam2024mapcoder} & \checkmark & \checkmark & -- & -- & -- & -- \\
+Shen et al.~\cite{shen2024anything} & -- & \checkmark & -- & -- & -- & -- \\
+Sun et al.~\cite{sun2023enhanced} & -- & \checkmark & -- & -- & -- & -- \\
+Xu et al.~\cite{xu2024enhancing} & -- & -- & \checkmark & -- & -- & -- \\
+Shah et al.~\cite{shah2024stackeval} & -- & \checkmark & -- & -- & \checkmark & -- \\
+\midrule
+\textbf{CodeGuardian (Ours)} & \checkmark & \checkmark & \checkmark & \checkmark & \checkmark & \checkmark \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+As shown in Table~\ref{tab:related-summary}, none of the existing approaches simultaneously address all six dimensions: multi-agent coordination, LLM integration, static analysis tooling, multi-dimensional analysis (security, quality, performance, testing), multi-language support, and CI/CD pipeline integration. CodeGuardian is uniquely positioned at the intersection of these capabilities, combining the strengths of established static analysis tools with LLM-powered explanations within a coordinated multi-agent framework that is production-ready and developer-friendly.
+
+%%%========================================================================
+%%% REFERENCES
+%%%========================================================================
+\begin{thebibliography}{99}
+
+\bibitem{pearce2023examining}
+Pearce, H., Tan, B., Ahmad, B., Karri, R., and Dolan-Gavitt, B.
+\newblock Examining Zero-Shot Vulnerability Repair with Large Language Models.
+\newblock In \emph{Proceedings of the 2023 IEEE Symposium on Security and Privacy (S\&P)}, pages 2339--2356, 2023.
+\newblock \url{https://doi.org/10.1109/SP46215.2023.10179420}
+
+\bibitem{thapa2022transformer}
+Thapa, C., Jang, S.~I., Ahmed, M.~E., Camtepe, S., Pieprzyk, J., and Nepal, S.
+\newblock Transformer-Based Language Models for Software Vulnerability Detection.
+\newblock In \emph{Proceedings of the 38th Annual Computer Security Applications Conference (ACSAC)}, pages 481--496, 2022.
+\newblock \url{https://doi.org/10.1145/3564625.3567985}
+
+\bibitem{li2024enhancing}
+Li, H., Hao, Y., Zhai, Y., and Qian, Z.
+\newblock Enhancing Code Security with Large Language Models: A Study on Vulnerability Detection and Repair.
+\newblock In \emph{Proceedings of the 46th International Conference on Software Engineering (ICSE)}, pages 1--12, 2024.
+\newblock \url{https://doi.org/10.1145/3597503.3639222}
+
+\bibitem{ye2024large}
+Ye, X., Shen, H., Wang, X., Zhang, T., and Su, Z.
+\newblock Large Language Models for Code: A Systematic Evaluation.
+\newblock In \emph{Proceedings of the 46th International Conference on Software Engineering (ICSE)}, pages 1--12, 2024.
+\newblock \url{https://doi.org/10.1145/3597503.3639104}
+
+\bibitem{sadowski2018lessons}
+Sadowski, C., Aftandilian, E., Eagle, A., Miller-Cushon, L., and Jaspan, C.
+\newblock Lessons from Building Static Analysis Tools at Google.
+\newblock \emph{Communications of the ACM}, 61(4):58--66, 2018.
+\newblock \url{https://doi.org/10.1145/3188720}
+
+\bibitem{habib2018many}
+Habib, A. and Pradel, M.
+\newblock How Many of All Bugs Do We Find? A Study of Static Bug Detectors.
+\newblock In \emph{Proceedings of the 33rd ACM/IEEE International Conference on Automated Software Engineering (ASE)}, pages 317--328, 2018.
+\newblock \url{https://doi.org/10.1145/3238147.3238213}
+
+\bibitem{johnson2013don}
+Johnson, B., Song, Y., Murphy-Hill, E., and Bowdidge, R.
+\newblock Why Don't Software Developers Use Static Analysis Tools to Find Bugs?
+\newblock In \emph{Proceedings of the 35th International Conference on Software Engineering (ICSE)}, pages 672--681, 2013.
+\newblock \url{https://doi.org/10.1109/ICSE.2013.6606613}
+
+\bibitem{guo2025repoaudit}
+Guo, W., Wang, Y., Xu, Z., Su, Y., and Zhang, T.
+\newblock RepoAudit: An Autonomous LLM-Agent for Repository-Level Code Auditing.
+\newblock \emph{arXiv preprint arXiv:2501.02579}, 2025.
+\newblock \url{https://doi.org/10.48550/arXiv.2501.02579}
+
+\bibitem{qian2024chatdev}
+Qian, C., Liu, W., Liu, H., Chen, N., Dang, Y., Li, J., Yang, C., Chen, W., Su, Y., Cong, X., Xu, J., Li, D., Liu, Z., and Sun, M.
+\newblock ChatDev: Communicative Agents for Software Development.
+\newblock In \emph{Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (ACL)}, pages 15174--15186, 2024.
+\newblock \url{https://doi.org/10.18653/v1/2024.acl-long.810}
+
+\bibitem{hong2024metagpt}
+Hong, S., Zhuge, M., Chen, J., Zheng, X., Cheng, Y., Zhang, C., Wang, J., Wang, Z., Yau, S.~K.~S., Lin, Z., Zhou, L., Ran, C., Xiao, L., Wu, C., and Schmidhuber, J.
+\newblock MetaGPT: Meta Programming for A Multi-Agent Collaborative Framework.
+\newblock In \emph{Proceedings of the 12th International Conference on Learning Representations (ICLR)}, 2024.
+\newblock \url{https://openreview.net/forum?id=VtmBAGCN7o}
+
+\bibitem{du2024multi}
+Du, Y., Li, S., Torralba, A., Tenenbaum, J.~B., and Mordatch, I.
+\newblock Improving Factuality and Reasoning in Language Models through Multiagent Debate.
+\newblock In \emph{Proceedings of the 41st International Conference on Machine Learning (ICML)}, pages 11837--11860, 2024.
+\newblock \url{https://proceedings.mlr.press/v235/du24c.html}
+
+\bibitem{islam2024mapcoder}
+Islam, M.~N. and Bhatt, G.
+\newblock MapCoder: Multi-Agent Code Generation for Competitive Programming.
+\newblock In \emph{Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (ACL)}, pages 7456--7473, 2024.
+\newblock \url{https://doi.org/10.18653/v1/2024.acl-long.403}
+
+\bibitem{shen2024anything}
+Shen, X., Chen, Z., Backes, M., Shen, Y., and Zhang, Y.
+\newblock ``Do Anything Now'': Characterizing and Evaluating In-The-Wild Jailbreak Prompts on Large Language Models.
+\newblock In \emph{Proceedings of the 2024 ACM SIGSAC Conference on Computer and Communications Security (CCS)}, pages 1671--1685, 2024.
+\newblock \url{https://doi.org/10.1145/3658644.3670388}
+
+\bibitem{sun2023enhanced}
+Sun, H., Cui, L., Li, L., Lu, Z., Xiao, D., de~Melo, G., and Low, B.~K.~H.
+\newblock An Enhanced Vulnerability Detection in Software Using a Heterogeneous Encoding Ensemble.
+\newblock In \emph{Proceedings of the 2023 IEEE Symposium on Computers and Communications (ISCC)}, pages 883--889, 2023.
+\newblock \url{https://doi.org/10.1109/ISCC58397.2023.10218017}
+
+\bibitem{xu2024enhancing}
+Xu, S., Chen, L., You, W., Song, F., Ye, M., and Liu, B.
+\newblock Enhancing Security in Third-Party Library Reuse: Comprehensive Detection of 1-Day Vulnerability through Code Patch Analysis.
+\newblock In \emph{Proceedings of the 33rd USENIX Security Symposium}, pages 2741--2758, 2024.
+\newblock \url{https://www.usenix.org/conference/usenixsecurity24/presentation/xu-shangzhi}
+
+\bibitem{shah2024stackeval}
+Shah, N., Genc, E., and Araci, D.
+\newblock StackEval: Benchmarking LLMs in Coding Assistance.
+\newblock \emph{arXiv preprint arXiv:2406.04828}, 2024.
+\newblock \url{https://doi.org/10.48550/arXiv.2406.04828}
+
+\bibitem{bandit}
+PyCQA.
+\newblock Bandit: A Tool Designed to Find Common Security Issues in Python Code.
+\newblock \url{https://bandit.readthedocs.io/}, 2023.
+
+\bibitem{semgrep}
+Semgrep, Inc.
+\newblock Semgrep: Lightweight Static Analysis for Many Languages.
+\newblock \url{https://semgrep.dev/}, 2024.
+
+\end{thebibliography}
+
+\end{document}

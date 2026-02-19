@@ -24,7 +24,7 @@ class PerformanceAgent(BaseAgent):
       Others  -> Semgrep (if available) + Builtin
     """
 
-    def __init__(self, groq_api_key=None, llm_client=None):
+    def __init__(self, groq_api_key=None, llm_client=None, use_llm: bool = True):
         super().__init__("PerformanceAgent")
         self.radon_analyzer = RadonAnalyzer()
         self.builtin = BuiltinAnalyzer()
@@ -38,17 +38,17 @@ class PerformanceAgent(BaseAgent):
             self.has_semgrep = False
 
         # LLM enhancement
-        if llm_client:
-            self.explanation_engine = ExplanationEngine(llm_client)
-        elif groq_api_key:
-            try:
-                from llm.groq_client import GroqClient
-                client = GroqClient(api_key=groq_api_key)
-                self.explanation_engine = ExplanationEngine(client)
-            except Exception:
-                self.explanation_engine = None
-        else:
-            self.explanation_engine = None
+        self.explanation_engine = None
+        if use_llm:
+            if llm_client:
+                self.explanation_engine = ExplanationEngine(llm_client)
+            else:
+                try:
+                    from llm.groq_client import GroqClient
+                    client = GroqClient(api_key=groq_api_key) if groq_api_key else GroqClient()
+                    self.explanation_engine = ExplanationEngine(client)
+                except Exception:
+                    self.explanation_engine = None
 
     def analyze(self, file_path: str, context: Optional[ProjectContext] = None) -> Dict[str, Any]:
         """Analyze code complexity and performance for any supported language."""
@@ -141,9 +141,12 @@ class PerformanceAgent(BaseAgent):
                 "function": raw.get("function"),
                 "mi_score": raw.get("mi_score"),
                 "tool": raw.get("tool", "builtin"),
+                "time_complexity": raw.get("time_complexity", ""),
+                "space_complexity": raw.get("space_complexity", ""),
+                "optimization_hint": raw.get("optimization_hint", ""),
             }
 
-            if self.explanation_engine and issue.severity in ("HIGH", "CRITICAL"):
+            if self.explanation_engine and issue.severity in ("MEDIUM", "HIGH", "CRITICAL"):
                 self._enhance_with_llm(issue, context)
 
             issues.append(issue)

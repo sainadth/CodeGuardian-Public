@@ -33,6 +33,7 @@ from utils.github_utils import GitHubRepoAnalyzer
 from utils.report_generator import ReportGenerator
 from utils.pdf_generator import generate_pdf_report
 from utils.language_detector import LanguageDetector
+from llm.groq_client import GroqClient
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -216,10 +217,16 @@ def run_analysis_task(job_id: str, target_path: str, groq_api_key: str):
         analysis_jobs[job_id]["progress"] = 20
 
         # ── STEP: Initialize agents ──
-        security_agent  = SecurityAgent(groq_api_key)
-        quality_agent   = QualityAgent(groq_api_key)
-        perf_agent      = PerformanceAgent(groq_api_key)
-        coverage_agent  = TestCoverageAgent(groq_api_key)
+        llm_client = None
+        try:
+            llm_client = GroqClient(api_key=groq_api_key) if groq_api_key else GroqClient()
+        except Exception as e:
+            print(f"⚠️  LLM unavailable, continuing with static analysis only: {e}")
+
+        security_agent  = SecurityAgent(groq_api_key=groq_api_key, use_llm=llm_client is not None, llm_client=llm_client)
+        quality_agent   = QualityAgent(groq_api_key=groq_api_key, llm_client=llm_client, use_llm=llm_client is not None)
+        perf_agent      = PerformanceAgent(groq_api_key=groq_api_key, llm_client=llm_client, use_llm=llm_client is not None)
+        coverage_agent  = TestCoverageAgent(groq_api_key=groq_api_key, llm_client=llm_client, use_llm=llm_client is not None)
 
         total_files = len(source_files)
         all_issues = []
@@ -229,6 +236,36 @@ def run_analysis_task(job_id: str, target_path: str, groq_api_key: str):
         quality_issues   = []
         perf_issues      = []
         coverage_issues  = []
+
+        # Partial results so the frontend can show progressive counts
+        agent_lists = {
+            "security": security_issues,
+            "quality": quality_issues,
+            "performance": perf_issues,
+            "coverage": coverage_issues,
+        }
+
+        def _update_partial_results():
+            """Push partial results so the frontend agent cards update live."""
+            sev_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+            for iss in all_issues:
+                s = (iss.severity if hasattr(iss, 'severity') else iss.get("severity", "")).upper()
+                if s == "CRITICAL": sev_counts["critical"] += 1
+                elif s == "HIGH": sev_counts["high"] += 1
+                elif s == "MEDIUM": sev_counts["medium"] += 1
+                elif s == "LOW": sev_counts["low"] += 1
+            analysis_jobs[job_id]["results"] = {
+                "total_issues": len(all_issues),
+                "critical": sev_counts["critical"],
+                "high": sev_counts["high"],
+                "medium": sev_counts["medium"],
+                "low": sev_counts["low"],
+                "files_analyzed": total_files,
+                "languages": lang_stats,
+                "by_agent": {k: len(v) for k, v in agent_lists.items()},
+                "issues": [],          # full issues come at the end
+                "suggestions": [],
+            }
 
         # ── PHASE: Analysis (agent-by-agent, sequential) ──
         # Each agent scans ALL files before the next agent starts.
@@ -279,6 +316,9 @@ def run_analysis_task(job_id: str, target_path: str, groq_api_key: str):
                         issues=len(issue_list))
             print(f"  ✅ {step_label} complete: {len(issue_list)} issues")
 
+            # Push partial results so frontend agent-cards update live
+            _update_partial_results()
+
             # Reset file counter for next agent (keep final count on last agent)
             if agent_idx < len(agents_config) - 1:
                 analysis_jobs[job_id]["workflow"]["files_done"] = 0
@@ -304,7 +344,11 @@ def run_analysis_task(job_id: str, target_path: str, groq_api_key: str):
         report_gen.add_file_results(target_path, all_issues)
         report_path = Path("reports") / f"{job_id}_report.json"
         report_path.parent.mkdir(exist_ok=True)
-        report_gen.generate_json_report(str(report_path))
+        report_data = report_gen.generate_json_report()
+        report_data.setdefault("summary", {})["files_analyzed"] = total_files
+        report_data["summary"]["languages"] = lang_stats
+        with open(report_path, "w", encoding="utf-8") as f:
+            json.dump(report_data, f, indent=2)
 
         update_step(job_id, "generate", status="completed", detail="Report saved")
 
@@ -313,36 +357,25 @@ def run_analysis_task(job_id: str, target_path: str, groq_api_key: str):
         analysis_jobs[job_id]["progress"] = 100
         analysis_jobs[job_id]["current_step"] = "Analysis complete"
         analysis_jobs[job_id]["workflow"]["current_file"] = ""
+        summary = report_data.get("summary", {})
         analysis_jobs[job_id]["results"] = {
-            "total_issues": len(all_issues),
-            "critical": len([i for i in all_issues if i.severity == "CRITICAL"]),
-            "high":     len([i for i in all_issues if i.severity == "HIGH"]),
-            "medium":   len([i for i in all_issues if i.severity == "MEDIUM"]),
-            "low":      len([i for i in all_issues if i.severity == "LOW"]),
+            "total_issues": summary.get("total_issues", len(all_issues)),
+            "critical": summary.get("critical", 0),
+            "high": summary.get("high", 0),
+            "medium": summary.get("medium", 0),
+            "low": summary.get("low", 0),
             "files_analyzed": total_files,
             "languages": lang_stats,
-            "by_agent": {
-                "security":    len(security_issues),
-                "quality":     len(quality_issues),
+            "by_agent": summary.get("by_agent", {
+                "security": len(security_issues),
+                "quality": len(quality_issues),
                 "performance": len(perf_issues),
-                "coverage":    len(coverage_issues),
-            },
+                "coverage": len(coverage_issues),
+            }),
+            "llm_enhanced_issues": summary.get("llm_enhanced_issues", 0),
             "report_path": str(report_path),
-            "issues": [
-                {
-                    "title": issue.title,
-                    "severity": issue.contextual_severity or issue.severity,
-                    "category": issue.category,
-                    "file": issue.file_path,
-                    "line": issue.line_number,
-                    "description": issue.description,
-                    "recommendation": issue.recommendation,
-                    "code_snippet": issue.code_snippet,
-                    "agent": issue.agent_name,
-                    "rule_id": issue.rule_id or "",
-                }
-                for issue in all_issues
-            ],
+            "issues": report_data.get("issues", []),
+            "suggestions": report_data.get("suggestions", []),
         }
 
     except Exception as e:
@@ -506,7 +539,16 @@ async def get_report(job_id: str):
         raise HTTPException(status_code=404, detail="Report not found")
     
     with open(report_path, "r") as f:
-        return json.load(f)
+        report_data = json.load(f)
+
+    if job.get("results"):
+        merged = dict(report_data)
+        merged.update(job["results"])
+        merged["issues"] = job["results"].get("issues", report_data.get("issues", []))
+        merged["suggestions"] = job["results"].get("suggestions", report_data.get("suggestions", []))
+        return merged
+
+    return report_data
 
 @app.delete("/api/jobs/{job_id}")
 async def delete_job(job_id: str):

@@ -10,6 +10,7 @@ from agents.base_agent import BaseAgent
 from analyzers.coverage_analyzer import CoverageAnalyzer
 from core.issue import Issue
 from core.context import ProjectContext
+from llm.explanation_engine import ExplanationEngine
 from utils.language_detector import LanguageDetector
 
 
@@ -41,9 +42,21 @@ class TestCoverageAgent(BaseAgent):
     Others: static detection of missing test files + inline test markers
     """
 
-    def __init__(self, groq_api_key=None, llm_client=None):
+    def __init__(self, groq_api_key=None, llm_client=None, use_llm: bool = True):
         super().__init__("TestCoverageAgent")
         self.analyzer = CoverageAnalyzer()
+        self.explanation_engine = None
+
+        if use_llm:
+            if llm_client:
+                self.explanation_engine = ExplanationEngine(llm_client)
+            else:
+                try:
+                    from llm.groq_client import GroqClient
+                    client = GroqClient(api_key=groq_api_key) if groq_api_key else GroqClient()
+                    self.explanation_engine = ExplanationEngine(client)
+                except Exception:
+                    self.explanation_engine = None
 
     def analyze(self, file_path: str, context: Optional[ProjectContext] = None) -> Dict[str, Any]:
         """Analyze test coverage for any supported language."""
@@ -59,7 +72,7 @@ class TestCoverageAgent(BaseAgent):
             # Python: use Coverage.py
             if ext == ".py":
                 raw_issues = self.analyzer.analyze(file_path)
-                issues = [self._create_issue(r, file_path) for r in raw_issues]
+                issues = [self._create_issue(r, file_path, context) for r in raw_issues]
                 return {
                     "agent": self.name,
                     "issues": issues,
@@ -72,6 +85,10 @@ class TestCoverageAgent(BaseAgent):
 
             # Check for inline tests (Rust #[test], Go func Test...)
             issues.extend(self._check_inline_tests(file_path, lang_id))
+
+            for issue in issues:
+                if issue.severity in ("MEDIUM", "HIGH", "CRITICAL"):
+                    self._enhance_with_llm(issue, context)
 
             return {
                 "agent": self.name,
@@ -163,8 +180,8 @@ class TestCoverageAgent(BaseAgent):
             )]
         return []
 
-    def _create_issue(self, raw, file_path):
-        return Issue(
+    def _create_issue(self, raw, file_path, context=None):
+        issue = Issue(
             type="missing-tests",
             severity=raw.get("severity", "MEDIUM"),
             file_path=file_path,
@@ -176,6 +193,22 @@ class TestCoverageAgent(BaseAgent):
             column=raw.get("column", 0),
             rule_id="missing_tests",
         )
+        if issue.severity in ("MEDIUM", "HIGH", "CRITICAL"):
+            self._enhance_with_llm(issue, context)
+        return issue
+
+    def _enhance_with_llm(self, issue, context):
+        if not self.explanation_engine:
+            return
+        try:
+            explanation = self.explanation_engine.explain_issue(issue)
+            if explanation:
+                issue.explanation = explanation
+            fix = self.explanation_engine.suggest_fix(issue)
+            if fix:
+                issue.fix_suggestion = fix
+        except Exception as e:
+            self.log(f"LLM enhancement failed: {e}", "WARNING")
 
     def _empty(self, reason):
         return {"agent": self.name, "issues": [], "issue_count": 0,
