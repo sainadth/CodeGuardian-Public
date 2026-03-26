@@ -86,59 +86,52 @@ def print_issue(issue, index):
     print()
 
 
+def _init_agents(use_llm, llm_client):
+    """Create the four analysis agents with shared LLM client."""
+    return [
+        ("Security",    SecurityAgent(use_llm=use_llm, llm_client=llm_client)),
+        ("Quality",     QualityAgent(llm_client=llm_client, use_llm=use_llm)),
+        ("Performance", PerformanceAgent(llm_client=llm_client, use_llm=use_llm)),
+        ("Coverage",    TestCoverageAgent(llm_client=llm_client, use_llm=use_llm)),
+    ]
+
+
+def _run_all_agents(file_path, context_dict, agents):
+    """Run all agents on a single file and return collected issues."""
+    all_issues = []
+    for label, agent in agents:
+        try:
+            result = agent.analyze(file_path, context_dict)
+            if result and result.get("issues"):
+                all_issues.extend(result["issues"])
+        except Exception as e:
+            print(f"  {label} failed: {e}")
+    return all_issues
+
+
 def analyze_file(file_path: str, use_llm: bool = True):
     """Analyze a single file"""
-    
-    print(f"📁 Analyzing: {file_path}")
-    
+
+    print(f"  Analyzing: {file_path}")
+
     # Detect project context
     context = ProjectContext.detect(file_path)
-    print(f"🏗️  Project Type: {context.project_type}")
-    print(f"🔒 Data Sensitivity: {context.data_sensitivity}")
-    print(f"⚠️  Criticality: {context.criticality}")
+    print(f"  Project Type: {context.project_type}")
+    print(f"  Data Sensitivity: {context.data_sensitivity}")
+    print(f"  Criticality: {context.criticality}")
     print()
-    
-    # Initialize all agents
-    print(f"⚙️  Initializing agents...")
+
+    # Initialize LLM + agents
     llm_client = None
     if use_llm:
         try:
             llm_client = GroqClient()
         except Exception as e:
-            print(f"⚠️  LLM unavailable, continuing with static analysis only: {e}")
+            print(f"  LLM unavailable, continuing with static analysis only: {e}")
             use_llm = False
 
-    security_agent = SecurityAgent(use_llm=use_llm, llm_client=llm_client)
-    quality_agent = QualityAgent(llm_client=llm_client, use_llm=use_llm)
-    performance_agent = PerformanceAgent(llm_client=llm_client, use_llm=use_llm)
-    coverage_agent = TestCoverageAgent(llm_client=llm_client, use_llm=use_llm)
-    
-    all_issues = []
-    
-    # Run Security analysis
-    print(f"🔒 Running security analysis...")
-    security_results = security_agent.analyze(file_path, context.to_dict())
-    all_issues.extend(security_results['issues'])
-    
-    # Run Quality analysis
-    print(f"✨ Running quality analysis...")
-    quality_issues = quality_agent.analyze(file_path, context)
-    all_issues.extend(quality_issues)
-    
-    # Run Performance analysis
-    print(f"⚡ Running performance analysis...")
-    performance_issues = performance_agent.analyze(file_path, context)
-    all_issues.extend(performance_issues)
-    
-    # Run Coverage analysis
-    print(f"🧪 Running coverage analysis...")
-    coverage_issues = coverage_agent.analyze(file_path, context)
-    all_issues.extend(coverage_issues)
-    
-    print()
-    
-    # Print results
-    issues = all_issues
+    agents = _init_agents(use_llm, llm_client)
+    issues = _run_all_agents(file_path, context.to_dict(), agents)
     
     if not issues:
         print(f"{Fore.GREEN}✅ No issues found!{Style.RESET_ALL}\n")
@@ -215,39 +208,20 @@ def analyze_repository(repo_url: str, use_llm: bool = True, max_files: int = Non
             try:
                 llm_client = GroqClient()
             except Exception as e:
-                print(f"{Fore.YELLOW}⚠️  LLM unavailable, continuing with static analysis only: {e}{Style.RESET_ALL}")
+                print(f"{Fore.YELLOW}  LLM unavailable, continuing with static analysis only: {e}{Style.RESET_ALL}")
                 use_llm = False
+
+        agents = _init_agents(use_llm, llm_client)
 
         # Analyze each file
         for idx, file_path in enumerate(python_files, 1):
             rel_path = Path(file_path).relative_to(repo_path)
             print(f"{Fore.CYAN}[{idx}/{len(python_files)}] {rel_path}{Style.RESET_ALL}")
-            
+
             try:
-                # Detect context
                 context = ProjectContext.detect(file_path)
-                
-                # Initialize agents
-                security_agent = SecurityAgent(use_llm=use_llm, llm_client=llm_client)
-                quality_agent = QualityAgent(llm_client=llm_client, use_llm=use_llm)
-                performance_agent = PerformanceAgent(llm_client=llm_client, use_llm=use_llm)
-                coverage_agent = TestCoverageAgent(llm_client=llm_client, use_llm=use_llm)
-                
-                all_issues = []
-                
-                # Run all agents
-                security_results = security_agent.analyze(file_path, context.to_dict())
-                all_issues.extend(security_results['issues'])
-                
-                quality_issues = quality_agent.analyze(file_path, context)
-                all_issues.extend(quality_issues)
-                
-                performance_issues = performance_agent.analyze(file_path, context)
-                all_issues.extend(performance_issues)
-                
-                coverage_issues = coverage_agent.analyze(file_path, context)
-                all_issues.extend(coverage_issues)
-                
+                all_issues = _run_all_agents(file_path, context.to_dict(), agents)
+
                 # Add to report
                 report_gen.add_file_results(file_path, all_issues)
                 

@@ -9,9 +9,6 @@ from pathlib import Path
 from agents.base_agent import BaseAgent
 from analyzers.coverage_analyzer import CoverageAnalyzer
 from core.issue import Issue
-from core.context import ProjectContext
-from llm.explanation_engine import ExplanationEngine
-from utils.language_detector import LanguageDetector
 
 
 # Map language -> common test file patterns
@@ -43,30 +40,17 @@ class TestCoverageAgent(BaseAgent):
     """
 
     def __init__(self, groq_api_key=None, llm_client=None, use_llm: bool = True):
-        super().__init__("TestCoverageAgent")
+        super().__init__("TestCoverageAgent", groq_api_key=groq_api_key,
+                         llm_client=llm_client, use_llm=use_llm)
         self.analyzer = CoverageAnalyzer()
-        self.explanation_engine = None
 
-        if use_llm:
-            if llm_client:
-                self.explanation_engine = ExplanationEngine(llm_client)
-            else:
-                try:
-                    from llm.groq_client import GroqClient
-                    client = GroqClient(api_key=groq_api_key) if groq_api_key else GroqClient()
-                    self.explanation_engine = ExplanationEngine(client)
-                except Exception:
-                    self.explanation_engine = None
-
-    def analyze(self, file_path: str, context: Optional[ProjectContext] = None) -> Dict[str, Any]:
+    def analyze(self, file_path: str, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Analyze test coverage for any supported language."""
-        if not LanguageDetector.is_supported(file_path):
+        lang_info = self._detect_language(file_path)
+        if lang_info is None:
             return self._empty(f"Unsupported: {Path(file_path).suffix}")
 
-        lang_id = LanguageDetector.detect(file_path)
-        lang_info = LanguageDetector.get_language_info(file_path)
-        lang_name = lang_info["name"] if lang_info else lang_id
-        ext = Path(file_path).suffix.lower()
+        lang_id, lang_name, ext = lang_info
 
         try:
             # Python: use Coverage.py
@@ -78,6 +62,7 @@ class TestCoverageAgent(BaseAgent):
                     "issues": issues,
                     "issue_count": len(issues),
                     "metrics": {"tool": "Coverage.py", "files_scanned": 1},
+                    "llm_enhanced": self.explanation_engine is not None,
                 }
 
             # Other languages: static test-file detection
@@ -95,13 +80,15 @@ class TestCoverageAgent(BaseAgent):
                 "issues": issues,
                 "issue_count": len(issues),
                 "metrics": {"tool": f"Static ({lang_name})", "files_scanned": 1},
+                "llm_enhanced": self.explanation_engine is not None,
             }
 
         except Exception as e:
             return {"agent": self.name, "issues": [], "issue_count": 0,
-                    "metrics": {"error": str(e)}}
+                    "metrics": {"error": str(e)}, "llm_enhanced": False}
 
-    def _check_test_exists(self, file_path, lang_id, lang_name):
+    def _check_test_exists(self, file_path: str, lang_id: str,
+                           lang_name: str) -> List[Issue]:
         """Check if a corresponding test file exists."""
         path = Path(file_path)
         name = path.stem
@@ -138,7 +125,7 @@ class TestCoverageAgent(BaseAgent):
             rule_id="missing_tests",
         )]
 
-    def _check_inline_tests(self, file_path, lang_id):
+    def _check_inline_tests(self, file_path: str, lang_id: str) -> List[Issue]:
         """Check for inline test annotations (Rust, Go, etc.)."""
         if lang_id not in ("rust", "go"):
             return []
@@ -180,7 +167,8 @@ class TestCoverageAgent(BaseAgent):
             )]
         return []
 
-    def _create_issue(self, raw, file_path, context=None):
+    def _create_issue(self, raw: dict, file_path: str,
+                      context: Optional[Dict[str, Any]] = None) -> Issue:
         issue = Issue(
             type="missing-tests",
             severity=raw.get("severity", "MEDIUM"),
@@ -196,20 +184,3 @@ class TestCoverageAgent(BaseAgent):
         if issue.severity in ("MEDIUM", "HIGH", "CRITICAL"):
             self._enhance_with_llm(issue, context)
         return issue
-
-    def _enhance_with_llm(self, issue, context):
-        if not self.explanation_engine:
-            return
-        try:
-            explanation = self.explanation_engine.explain_issue(issue)
-            if explanation:
-                issue.explanation = explanation
-            fix = self.explanation_engine.suggest_fix(issue)
-            if fix:
-                issue.fix_suggestion = fix
-        except Exception as e:
-            self.log(f"LLM enhancement failed: {e}", "WARNING")
-
-    def _empty(self, reason):
-        return {"agent": self.name, "issues": [], "issue_count": 0,
-                "metrics": {"tool": "None", "reason": reason}}

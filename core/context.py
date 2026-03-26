@@ -3,6 +3,7 @@ Project Context Detection for CodeGuardian
 Analyzes project to determine type, criticality, and other context
 """
 
+import json
 import os
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -92,9 +93,9 @@ class ProjectContext:
                 if any(ind in content for ind in indicators):
                     self.is_public = True
                     break
-            except:
+            except (OSError, UnicodeDecodeError):
                 continue
-    
+
     @classmethod
     def detect(cls, file_path: str) -> 'ProjectContext':
         """Detect project context from file path (legacy compatibility)"""
@@ -144,7 +145,6 @@ class ProjectContext:
         package_json = project_root / 'package.json'
         if package_json.exists():
             try:
-                import json
                 data = json.loads(package_json.read_text())
                 deps = {**data.get('dependencies', {}), 
                        **data.get('devDependencies', {})}
@@ -155,9 +155,9 @@ class ProjectContext:
                     return 'vue'
                 elif 'express' in deps:
                     return 'express'
-            except:
+            except (OSError, json.JSONDecodeError, ValueError):
                 pass
-        
+
         return None
     
     @staticmethod
@@ -174,19 +174,10 @@ class ProjectContext:
                     return 'medical_device'
                 if any(kw in content for kw in ['payment', 'transaction', 'financial']):
                     return 'financial'
-            except:
+            except (OSError, UnicodeDecodeError):
                 continue
         
         return 'web_application'
-    
-    @staticmethod
-    def _read_file_safe(file_path: str) -> Optional[str]:
-        """Safely read file content"""
-        try:
-            with open(file_path, 'r', encoding='utf-8') as f:
-                return f.read()
-        except:
-            return None
     
     def to_dict(self) -> Dict:
         """Convert to dictionary"""

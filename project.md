@@ -5,7 +5,7 @@
 **Domain:** Agentic AI and Software Engineering  
 **Timeline:** 18 weeks  
 **Budget:** $0-30 (Fully achievable at $0)  
-**Last Updated:** January 29, 2026
+**Last Updated:** March 26, 2026
 
 ---
 
@@ -13,15 +13,16 @@
 1. [Project Overview](#project-overview)
 2. [Problem Statement](#problem-statement)
 3. [System Architecture](#system-architecture)
-4. [Novelty & Contributions](#novelty--contributions)
-5. [Related Work](#related-work)
-6. [Target Venues](#target-venues)
-7. [Technical Stack](#technical-stack)
-8. [Implementation Timeline](#implementation-timeline)
-9. [Evaluation Plan](#evaluation-plan)
-10. [Team Roles](#team-roles)
-11. [Success Metrics](#success-metrics)
-12. [Quick Start Guide](#quick-start-guide)
+4. [System Design](#system-design)
+5. [Novelty & Contributions](#novelty--contributions)
+6. [Related Work](#related-work)
+7. [Target Venues](#target-venues)
+8. [Technical Stack](#technical-stack)
+9. [Implementation Timeline](#implementation-timeline)
+10. [Evaluation Plan](#evaluation-plan)
+11. [Team Roles](#team-roles)
+12. [Success Metrics](#success-metrics)
+13. [Quick Start Guide](#quick-start-guide)
 
 ---
 
@@ -32,6 +33,13 @@
 **Vision:** Revolutionize automated code review by coordinating specialized AI agents that debate, negotiate, and reach consensus on balanced recommendations across security, performance, quality, and testing dimensions.
 
 **Core Innovation:** First system to implement structured multi-agent debate for resolving conflicting code recommendations with context-aware prioritization and continuous learning.
+
+### Current Implementation Snapshot
+
+- Parallel specialist analysis: Security, Quality, Performance, Coverage
+- Cross-agent orchestration: deduplication, proximity grouping, conflict handling, priority scoring
+- Executive review layer: health score, grade, hotspot files, top fixes
+- Report outputs: ranked issues, summary metrics, review insights for dashboard and exports
 
 ---
 
@@ -57,7 +65,7 @@ Software development teams face critical inefficiencies:
 ### What We're Building
 
 CodeGuardian addresses these challenges through:
-1. **Multi-agent coordination** - 6 specialist agents + orchestrator
+1. **Multi-agent coordination** - 4 specialist agents + orchestrator + verification + review
 2. **Structured debate mechanism** - Agents argue trade-offs with evidence
 3. **Context-aware decisions** - Medical software vs. internal tools treated differently
 4. **Continuous learning** - Adapts to team preferences over time
@@ -67,25 +75,261 @@ CodeGuardian addresses these challenges through:
 
 ## System Architecture
 
-### Agent Design
+### Agent Design — Full Runtime Pipeline
 
+```mermaid
+flowchart TD
+  subgraph INPUT["📥 Input"]
+    A1[GitHub URL] --> AR
+    A2[File Upload / ZIP] --> AR
+    A3[Local Path] --> AR
+  end
+
+  subgraph SETUP["⚙️ Phase 1 · Setup"]
+    AR[Analysis Runner] --> CTX[Build Context\nlanguages · project_type\ndata_sensitivity]
+    CTX --> DEP[Dependency Audit\nSafety · requirements.txt\npackage.json]
+  end
+
+  subgraph ANALYSIS["🔬 Phase 2 · Parallel Specialist Analysis"]
+    DEP --> SEC[🔒 Security Agent\nBandit · Semgrep\nCWE/CVE mapping]
+    DEP --> QUA[✨ Quality Agent\nPylint · ESLint\ncode smells]
+    DEP --> PERF[⚡ Performance Agent\nRadon · Big-O\nN+1 detection]
+    DEP --> COV[🧪 Coverage Agent\nCoverage.py\nuntested paths]
+  end
+
+  subgraph SYNTHESIS["🧠 Phase 3 · Synthesis"]
+    SEC --> ORC
+    QUA --> ORC
+    PERF --> ORC
+    COV --> ORC
+    ORC[🔀 Orchestrator\ndedup · group ±3 lines\nconflict resolve · LLM debate\nfinal_priority scoring]
+    ORC --> VER[🛡️ Verification Agent\nheuristic · LLM top-8\nconfirmed · likely\nuncertain · false_positive]
+    VER --> REV[📊 Review Agent\nhealth score 0-100\ngrade A-F · top fixes\nexcludes false_positives]
+  end
+
+  subgraph OUTPUT["📤 Phase 4 · Report"]
+    REV --> RPT[Report Generator\nJSON · PDF · SARIF]
+    RPT --> DB[(Job DB)]
+    RPT --> UI[Developer Dashboard]
+  end
+
+  style ANALYSIS fill:#0d1526,stroke:#6366f1
+  style SYNTHESIS fill:#0d1526,stroke:#f59e0b
 ```
-┌─────────────────────────────────────────────────────────┐
-│                  Orchestrator Agent                      │
-│        (Coordination, Conflict Resolution, Priority)     │
-└─────────────────────────────────────────────────────────┘
-                            │
-            ┌───────────────┼───────────────┐
-            │               │               │
-    ┌───────▼─────┐  ┌─────▼──────┐  ┌────▼────────┐
-    │  Security   │  │Performance │  │Code Quality │
-    │  Auditor    │  │ Analyzer   │  │   Agent     │
-    └─────────────┘  └────────────┘  └─────────────┘
-            │               │               │
-    ┌───────▼─────┐  ┌─────▼──────┐  
-    │    Test     │  │    Bug      │  
-    │  Coverage   │  │ Predictor   │  
-    └─────────────┘  └────────────┘  
+
+### Pipeline Stages — Sequence Detail
+
+```mermaid
+sequenceDiagram
+  participant U as 👤 User
+  participant AP as FastAPI /analyze
+  participant AR as AnalysisRunner
+  participant DEP as DependencyAudit
+  participant PAR as Parallel Agents×4
+  participant ORC as OrchestratorAgent
+  participant VER as VerificationAgent
+  participant REV as ReviewAgent
+  participant RG as ReportGenerator
+  participant DB as Database
+
+  U->>AP: POST /api/analyze/{github|upload}
+  AP->>DB: create Job(status=queued)
+  AP-->>U: {job_id}
+  AP->>AR: run() in background thread
+
+  AR->>AR: clone/extract repo
+  AR->>AR: detect languages, build context_dict
+  AR->>DEP: audit dependencies (safety check)
+  DEP-->>AR: dep_issues[]
+
+  note over PAR: ThreadPoolExecutor(max_workers=4)
+  AR->>PAR: security.analyze() ┐
+  AR->>PAR: quality.analyze()  ├ concurrent
+  AR->>PAR: perf.analyze()     ├ concurrent
+  AR->>PAR: coverage.analyze() ┘
+  PAR-->>AR: all_issues[] (merged + dep_issues)
+
+  AR->>ORC: orchestrate(all_issues, context, uncovered_files)
+  note over ORC: dedup → group ±3 lines → conflict detect<br/>LOW/MED: max severity<br/>HIGH/CRIT: LLM debate → debate_summary<br/>score = base × agree_mult × ctx_mult × cov_mult
+  ORC-->>AR: ranked_issues[] with final_priority
+
+  AR->>VER: verify(ranked_issues, context)
+  note over VER: heuristic pass (all issues)<br/>LLM pass (top-8 CRIT/HIGH uncertain/likely)
+  VER-->>AR: issues with verification_status + confidence
+
+  AR->>REV: review(verified_issues, agent_counts, context, total_files)
+  note over REV: effective = exclude false_positives<br/>weighted penalty: confirmed×1.0 likely×0.8 uncertain×0.5<br/>health_score = max(0, 100 - Σ(sev_penalty × weight))
+  REV-->>AR: {health_score, grade, risk_summary, top_fixes}
+
+  AR->>RG: generate(source_files, ranked, review_data)
+  RG->>DB: update Job(status=completed, results={...})
+  RG-->>AR: done
+
+  U->>AP: GET /api/jobs/{id}  (polling ~1.2s)
+  AP-->>U: {status, progress, workflow, results}
+```
+
+### Issue Data Model — Tier Structure
+
+```mermaid
+classDiagram
+  class Issue {
+    +str type
+    +str severity
+    +str file_path
+    +int line_number
+    +str code_snippet
+    +str tool_message
+    +str agent_name
+    +str category
+    -- Tier 1: Static Detection --
+    +str confidence
+    +str cwe_id
+    +str rule_id
+    +int column
+    -- Tier 2: LLM Enhancement --
+    +str explanation
+    +str fix_suggestion
+    +list learning_resources
+    +str contextual_severity
+    +dict metadata
+    -- Tier 3: Orchestrator --
+    +int final_priority
+    +str orchestrator_notes
+    +str debate_summary
+    -- Tier 4: Verification --
+    +str verification_status
+    +float verification_confidence
+    +str verification_reason
+    +list verification_evidence
+  }
+  class Severity {
+    <<enumeration>>
+    CRITICAL
+    HIGH
+    MEDIUM
+    LOW
+  }
+  class VerificationStatus {
+    <<enumeration>>
+    confirmed
+    likely
+    uncertain
+    false_positive
+  }
+  Issue --> Severity
+  Issue --> VerificationStatus
+```
+
+### Orchestrator Internals — Priority Scoring
+
+```mermaid
+flowchart LR
+  subgraph INPUT["Raw Issues from 4 Agents"]
+    I1[Issue A\nSecurity CRITICAL]
+    I2[Issue B\nQuality HIGH\n±3 lines of A]
+    I3[Issue C\nPerf MEDIUM]
+  end
+
+  subgraph DEDUP["1 · Deduplication"]
+    D1["key = file + line + type[:30]\nkeep first, merge agent_name"]
+  end
+
+  subgraph GROUP["2 · Proximity Grouping"]
+    G1["same file, |line_a - line_b| ≤ 3\nassign group_id"]
+  end
+
+  subgraph CONFLICT["3 · Conflict Detection"]
+    C1["multiple agents\nsame group"]
+  end
+
+  subgraph RESOLVE["4 · Resolution"]
+    R1["LOW / MEDIUM\ntake max severity"]
+    R2["HIGH / CRITICAL\nLLM debate\n→ debate_summary"]
+  end
+
+  subgraph SCORE["5 · Priority Score  0-100"]
+    S1["base = CRIT:4  HIGH:3  MED:2  LOW:1"]
+    S2["agree_mult = min(2.0, 1+0.3×(agents-1))"]
+    S3["ctx_mult: medical=2.0  financial=1.8\nweb=1.2  general=1.0"]
+    S4["cov_mult = 1.2 if uncovered file"]
+    S5["final = min(100, base×agree×ctx×cov×10)"]
+  end
+
+  I1 & I2 --> D1 --> G1 --> C1
+  I3 --> D1
+  C1 --> R1 & R2
+  R1 & R2 --> S1 --> S2 --> S3 --> S4 --> S5
+```
+
+### Verification State Machine
+
+```mermaid
+stateDiagram-v2
+  [*] --> Heuristic : every issue
+
+  Heuristic --> confirmed : multi-agent + LLM debate\nOR multi-agent only\nOR has debate_summary\nOR agent_confidence=HIGH
+  Heuristic --> likely : CRITICAL/HIGH single agent\nOR MEDIUM with explanation\nOR dependency finding\nOR LOW with explanation
+  Heuristic --> uncertain : MEDIUM no explanation\nOR LOW no explanation
+
+  confirmed --> confirmed : LLM pass skipped\n(already confirmed)
+  likely --> confirmed : LLM upgrades\nconfidence ≥ 0.8
+  uncertain --> likely : LLM confirms\npartial evidence
+  uncertain --> false_positive : LLM rejects\nno real vulnerability
+  likely --> false_positive : LLM rejects
+
+  false_positive --> [*] : excluded from\nhealth scoring
+
+  note right of confirmed
+    verification_confidence: 0.80–0.92
+  end note
+  note right of likely
+    verification_confidence: 0.55–0.78
+  end note
+  note right of uncertain
+    verification_confidence: 0.40–0.50
+  end note
+```
+
+### API Surface — Key Endpoints
+
+```mermaid
+flowchart LR
+  subgraph AUTH["🔐 Auth  /api/auth/*"]
+    A1[POST /register]
+    A2[POST /login]
+    A3[POST /logout]
+    A4[POST /refresh]
+    A5[GET  /me]
+  end
+
+  subgraph ANALYZE["🔬 Analysis  /api/analyze/*"]
+    B1[POST /github\nbody: repo_url, options]
+    B2[POST /upload\nmultipart: zip file]
+  end
+
+  subgraph JOBS["📋 Jobs  /api/jobs/*"]
+    C1[GET  /\nlist user jobs]
+    C2[GET  /{id}\nlive status + workflow]
+    C3[DELETE /{id}]
+  end
+
+  subgraph REPORT["📄 Reports  /api/report/*"]
+    D1[GET /{id}\nfull JSON results]
+    D2[GET /{id}/pdf\nbinary download]
+    D3[GET /{id}/sarif\nSARIF 2.1.0 JSON]
+  end
+
+  subgraph WATCHLIST["👁 Watchlist  /api/watchlist/*"]
+    E1[POST /\nadd repo]
+    E2[GET /\nlist]
+    E3[PATCH /{id}\nfrequency · active]
+    E4[DELETE /{id}]
+    E5[GET /{id}/trend\nhistoric issue counts]
+  end
+
+  CLIENT([React SPA]) --> AUTH & ANALYZE & JOBS & REPORT & WATCHLIST
+  CICD([GitHub Actions]) -->|X-Api-Key| ANALYZE & REPORT
 ```
 
 ### Agent Specifications
@@ -150,20 +394,20 @@ CodeGuardian addresses these challenges through:
 - Jest/Mocha coverage tools
 - Custom gap analysis
 
-#### 5. Bug Predictor Agent
-**Role:** Predict defect likelihood using ML
+#### 5. Verification Agent
+**Role:** Validate issue correctness before executive review
 
 **Capabilities:**
-- ML trained on CVE database
-- Historically bug-prone pattern identification
-- Defect likelihood prediction
-- Risky code region flagging
-- Project-specific learning
+- Heuristic correctness classification
+- LLM verification for top CRITICAL/HIGH uncertain items
+- False-positive suppression
+- Confidence scoring with evidence capture
+- Verification status labeling (confirmed, likely, uncertain, false_positive)
 
 **Tools:**
-- scikit-learn models
-- CVE historical data
-- Pattern recognition algorithms
+- Rule-based validation logic
+- LLM adjudication prompts
+- Verification metadata in report payload
 
 #### 6. Orchestrator Agent
 **Role:** Coordinate specialists and build consensus
@@ -175,23 +419,29 @@ CodeGuardian addresses these challenges through:
 - Unified report generation
 - Context-aware decision making
 
+#### 7. Review Agent
+**Role:** Generate executive summary from verified findings
+
+**Capabilities:**
+- Verification-aware health scoring and grading
+- Risk summary generation
+- Hotspot file identification
+- Top fix prioritization
+- Positive findings and priority area extraction
+
 **Workflow:**
-```
-Code Submission
-    ↓
-Parallel Analysis (all 5 specialist agents)
-    ↓
-Results Collection
-    ↓
-Conflict Detection
-    ↓
-Agent Debate & Negotiation
-    ↓
-Consensus Building
-    ↓
-Prioritized Report Generation
-    ↓
-Developer Dashboard
+```mermaid
+flowchart LR
+  A[Specialist\nFindings] --> B[Dedup\nkey=file+line+type]
+  B --> C[Proximity\nGroup ±3 lines]
+  C --> D{Multi-agent\nconflict?}
+  D -- No --> E[Keep max\nseverity]
+  D -- Yes\nLOW/MED --> E
+  D -- Yes\nHIGH/CRIT --> F[LLM Debate\ndebate_summary]
+  E & F --> G[Priority Score\nbase × agree × ctx × cov]
+  G --> H[Verification\nAgent]
+  H --> I[Review\nAgent]
+  I --> J[Report\nJSON · PDF · SARIF]
 ```
 
 ### Example: Conflict Resolution
@@ -227,10 +477,11 @@ def process_user_data(user_id):
 - Recommendation: Add unit tests with edge cases
 - Missing: Invalid user_id, SQL injection attempts
 
-🐛 **Bug Predictor:**
-- Risk: HIGH (historical pattern: 73% defect probability)
-- Similar bugs: 12 CVEs in past 6 months
-- Recommendation: Immediate fix required
+🛡️ **Verification Agent:**
+- Status: confirmed
+- Confidence: 0.89
+- Reason: Query interpolation with unsanitized input matches SQL injection pattern
+- Recommendation: Keep CRITICAL and prioritize immediate remediation
 
 **Orchestrator Decision:**
 
@@ -259,7 +510,7 @@ def process_user_data(user_id):
 🔴 CRITICAL: SQL Injection Vulnerability
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 Location: process_user_data() line 23
-Agents: Security (CRITICAL), Bug Predictor (HIGH)
+Agents: Security (CRITICAL), Verification (confirmed)
 
 Issue: User input directly interpolated into SQL query
 Impact: Database compromise, data breach
@@ -280,6 +531,368 @@ Learning Resources:
 - OWASP SQL Injection Prevention Cheat Sheet
 - Python DB-API 2.0 Parameterized Queries
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+```
+
+---
+
+## System Design
+
+### High-Level Deployment Architecture
+
+```mermaid
+flowchart TD
+  subgraph CLIENT["🌐 Client Layer"]
+    BR[Browser\nReact SPA\nVite + React Router]
+    GH[GitHub Actions\nCI/CD Trigger]
+  end
+
+  subgraph EDGE["🔀 Edge / Proxy  (optional)"]
+    NX[Nginx / Caddy\nreverse proxy\nTLS termination]
+  end
+
+  subgraph APP["🖥 Application Server  uvicorn"]
+    FA[FastAPI\napp.py\nHTTP + WebSocket]
+    SM[SessionMiddleware\nOAuth PKCE state]
+    CM[CORSMiddleware\ndev: localhost:5173\nprod: CORS_ORIGINS]
+    AR[AuthRouter\n/api/auth/*]
+    OR[OAuthRouter\n/api/auth/oauth/*]
+    API[API Routes\nanalyze · jobs · report\nwatchlist · sarif]
+    BG[BackgroundTasks\nThreadPoolExecutor]
+    MEM["In-Memory Cache\nanalysis_jobs dict\n(progress buffer)"]
+    CLN[Cleanup Task\nasyncio every 5min\nTTL = 24h]
+  end
+
+  subgraph PIPELINE["⚙️ Analysis Pipeline  background thread"]
+    RUN[AnalysisRunner]
+    CLONE[GitHubUtils\ngit clone / unzip]
+    AGENTS[4 Specialist Agents\nparallel]
+    ORC[OrchestratorAgent]
+    VER[VerificationAgent]
+    REV[ReviewAgent]
+    RPT[ReportGenerator\nJSON + PDF + SARIF]
+  end
+
+  subgraph STORE["💾 Storage"]
+    DB[(SQLite dev\nPostgreSQL prod\nSQLAlchemy async)]
+    FS[File System\nreports/ · tmp/]
+    GI[GitHub API\nrepo clone / archive]
+  end
+
+  subgraph LLM["🤖 LLM Backend"]
+    GQ[Groq API\nLlama-3.3-70b\ndebate · verify · review]
+    OL[Ollama  optional\nlocal models]
+  end
+
+  BR -->|HTTPS REST + cookie auth| NX
+  GH -->|X-Api-Key header| NX
+  NX --> FA
+  FA --> SM & CM
+  FA --> AR & OR & API
+  API --> BG
+  BG --> MEM
+  BG --> RUN
+  RUN --> CLONE
+  CLONE --> GI
+  RUN --> AGENTS --> ORC --> VER --> REV --> RPT
+  REV & ORC --> GQ
+  GQ -.optional.-> OL
+  RPT --> DB & FS
+  MEM -->|_persist_job_progress\nevery 1s| DB
+  CLN --> DB & FS
+
+  style CLIENT fill:#0d1526,stroke:#6366f1
+  style PIPELINE fill:#0d1526,stroke:#f59e0b
+  style LLM fill:#0d1526,stroke:#34d399
+```
+
+---
+
+### Database Schema (ERD)
+
+```mermaid
+erDiagram
+  USERS {
+    string id PK "UUID"
+    string email UK
+    string username UK
+    string hashed_password "nullable — OAuth users"
+    string api_key UK "nullable — CI/CD header auth"
+    bool   is_active
+    bool   is_verified
+    datetime created_at
+    datetime updated_at
+  }
+
+  OAUTH_ACCOUNTS {
+    string id PK
+    string user_id FK
+    string provider "google | github"
+    string provider_user_id
+    text   access_token "nullable"
+    datetime created_at
+  }
+
+  JOBS {
+    string id PK "UUID"
+    string user_id FK "nullable — anon allowed"
+    string status "queued|running|completed|failed"
+    int    progress "0-100"
+    string current_step
+    text   repo_url "nullable"
+    text   target_path "nullable"
+    text   error "nullable"
+    json   results "issues · summary · review · verification"
+    json   workflow "phases · steps · live progress"
+    datetime created_at
+    datetime completed_at "nullable"
+  }
+
+  WATCHED_REPOS {
+    string id PK
+    string user_id FK
+    text   repo_url
+    string frequency "manual | daily | weekly"
+    bool   is_active
+    datetime last_run_at "nullable"
+    datetime next_run_at "nullable"
+    string last_job_id FK "nullable → JOBS"
+    datetime created_at
+  }
+
+  USERS ||--o{ OAUTH_ACCOUNTS : "has"
+  USERS ||--o{ JOBS : "owns"
+  USERS ||--o{ WATCHED_REPOS : "watches"
+  WATCHED_REPOS }o--o| JOBS : "last_job"
+```
+
+---
+
+### Authentication & Session Flow
+
+```mermaid
+sequenceDiagram
+  participant BR as Browser
+  participant AP as FastAPI
+  participant DB as Database
+  participant OA as OAuth Provider\n(Google / GitHub)
+
+  rect rgb(13,21,38)
+    note over BR,DB: Email / Password Registration + Login
+    BR->>AP: POST /api/auth/register {email, username, password}
+    AP->>DB: create_user(hashed_password=bcrypt)
+    AP-->>BR: Set-Cookie: access_token (30min, httpOnly)\nSet-Cookie: refresh_token (30days, httpOnly)
+
+    BR->>AP: POST /api/auth/login {email, password}
+    AP->>DB: get_user_by_email → verify_password
+    AP-->>BR: Set-Cookie: access_token + refresh_token
+  end
+
+  rect rgb(13,21,38)
+    note over BR,OA: OAuth2 PKCE Flow (Google / GitHub)
+    BR->>AP: GET /api/auth/oauth/{provider}/login
+    AP-->>BR: Redirect → OAuth provider with state+PKCE
+    BR->>OA: User grants permission
+    OA-->>BR: Redirect → /api/auth/oauth/{provider}/callback?code=…
+    BR->>AP: GET callback with code
+    AP->>OA: Exchange code → access_token
+    AP->>DB: upsert OAuthAccount → get or create User
+    AP-->>BR: Set-Cookie: access_token + refresh_token
+  end
+
+  rect rgb(13,21,38)
+    note over BR,AP: Silent Token Refresh (Axios interceptor)
+    BR->>AP: Any request with expired access_token
+    AP-->>BR: 401 Unauthorized
+    BR->>AP: POST /api/auth/refresh (sends refresh_token cookie)
+    AP->>DB: decode_token → validate user exists
+    AP-->>BR: New access_token cookie
+    BR->>AP: Retry original request
+  end
+
+  rect rgb(13,21,38)
+    note over BR,AP: API Key Auth (CI/CD / GitHub Actions)
+    BR->>AP: GET /api/auth/api-key/generate (requires login)
+    AP->>DB: update_user_api_key(uuid4)
+    AP-->>BR: {api_key: "…"}
+    BR->>AP: Any request with X-Api-Key: <key>
+    AP->>DB: get_user_by_api_key
+    AP-->>BR: Authenticated response
+  end
+```
+
+---
+
+### Frontend Component Hierarchy
+
+```mermaid
+flowchart TD
+  subgraph ROOT["React App Root"]
+    MAIN[main.jsx\nReact.StrictMode]
+    CTX[AuthContext\nuser · login · logout\ntoken refresh]
+    ROUTER[BrowserRouter\nReact Router v6]
+  end
+
+  subgraph LAYOUT["App Shell  App.jsx"]
+    NAV[Navbar\nHome · Analyze · Jobs\nWatchlist · Login/Profile]
+    ROUTES[Route Switch]
+    EB[ErrorBoundary\nglobal catch]
+  end
+
+  subgraph PAGES["Pages"]
+    HP[HomePage\nhero · features\nhow-it-works · CTA]
+    AP[AnalyzePage\nGitHub URL input\nfile upload\ncontext options]
+    JP[JobsPage\njob list + status\ndelete · view]
+    RP[ResultsPage\nlive pipeline\nagent cards\nexecutive review\nissue filters + list]
+    WP[WatchlistPage\nrepo cards\nfrequency selector\nadd / delete]
+    LG[LoginPage]
+    RG[RegisterPage]
+    PP[ProfilePage\napi key management]
+  end
+
+  subgraph SHARED["Shared Components"]
+    PF[PipelineFlow\nReact Flow canvas\nparallel layout\nfollow toggle\nstatus legend]
+    WT[WorkflowTracker\nfallback tracker]
+    PR[ProtectedRoute\nredirects unauthenticated]
+    EBW[ErrorBoundary]
+  end
+
+  MAIN --> CTX --> ROUTER --> LAYOUT
+  LAYOUT --> NAV & ROUTES & EB
+  ROUTES --> HP & AP & JP & RP & WP
+  ROUTES --> PR --> LG & RG & PP & WP
+  RP --> PF & WT
+```
+
+---
+
+### Job State Machine
+
+```mermaid
+stateDiagram-v2
+  [*] --> queued : POST /api/analyze/*\ncreate Job in DB
+
+  queued --> running : BackgroundTasks picks up\nAnalysisRunner.run() starts
+  running --> completed : all steps finish\nresults written to DB
+  running --> failed : unhandled exception\nerror message stored
+
+  completed --> [*] : TTL 24h → auto-deleted\nor user DELETE /api/jobs/{id}
+  failed --> [*] : TTL 24h → auto-deleted\nor user DELETE /api/jobs/{id}
+  queued --> [*] : user cancels before pickup
+
+  note right of running
+    progress: 0 → 100
+    workflow.phases[].steps updated
+    _persist_job_progress every 1s
+    in-memory cache → DB sync
+  end note
+
+  note right of completed
+    results.issues[]
+    results.summary{critical,high,medium,low}
+    results.review{health_score,grade,…}
+    results.verification{confirmed,likely,…}
+    reports/{id}_report.json
+    reports/{id}_report.pdf
+  end note
+```
+
+---
+
+### Report JSON Schema
+
+```mermaid
+flowchart LR
+  subgraph JOB["Job.results  JSON blob in DB"]
+    direction TB
+    R1["total_issues: int"]
+    R2["critical / high / medium / low: int"]
+    R3["files_analyzed: int"]
+    R4["languages: {lang: count}"]
+    R5["by_agent: {agent: count}"]
+    R6["verification: {confirmed, likely,\nuncertain, false_positive}"]
+
+    subgraph ISSUES["issues: Issue[]"]
+      I1["type · severity · file_path\nline_number · code_snippet\ntool_message · agent_name"]
+      I2["explanation · fix_suggestion\ncwe_id · rule_id  Tier 2"]
+      I3["final_priority · debate_summary\norchestrator_notes  Tier 3"]
+      I4["verification_status · confidence\nverification_reason  Tier 4"]
+    end
+
+    subgraph REVIEW["review: object"]
+      RV1["health_score: 0-100"]
+      RV2["grade: A | B | C | D | F"]
+      RV3["risk_summary: string"]
+      RV4["hotspot_files: string[]"]
+      RV5["top_fixes: string[]"]
+      RV6["positive_findings: string[]"]
+      RV7["priority_areas: string[]"]
+    end
+  end
+```
+
+---
+
+### LLM Integration Points
+
+```mermaid
+flowchart TD
+  subgraph GROQ["Groq Client  llm/groq_client.py"]
+    GC[GroqClient.analyze_code\nmodel: llama-3.3-70b-versatile\ntemp: 0.1  max_tokens: 2000]
+  end
+
+  subgraph USES["LLM Call Sites"]
+    U1["SecurityAgent\nCWE explanation\nfix suggestion\nTier 2 enhancement"]
+    U2["QualityAgent\ncode smell explanation\nbest practice guidance"]
+    U3["PerformanceAgent\nalgorithm optimization\ntime/space complexity"]
+    U4["CoverageAgent\ntest case generation\nedge case suggestions"]
+    U5["OrchestratorAgent\nconflict debate\nPrompt: Agent A says X, Agent B says Y\n→ JSON {severity, reasoning}"]
+    U6["VerificationAgent\ntop-8 CRIT/HIGH issues\nPrompt: is this a real finding?\n→ JSON {status, confidence, reason}"]
+    U7["ReviewAgent\nexecutive health summary\nPrompt: top-10 issues + context\n→ JSON {health_score, grade, …}"]
+  end
+
+  U1 & U2 & U3 & U4 --> GC
+  U5 --> GC
+  U6 --> GC
+  U7 --> GC
+
+  GC -->|"fallback if no key"| FB[Heuristic Fallback\nno LLM required\nrule-based scoring]
+```
+
+---
+
+### CI/CD Integration
+
+```mermaid
+sequenceDiagram
+  participant GH as GitHub
+  participant GA as GitHub Actions
+  participant CG as CodeGuardian API
+  participant DEV as Developer
+
+  GH->>GA: PR opened / push to main
+  GA->>CG: POST /api/analyze/github\nX-Api-Key: secret\n{repo_url: github.com/org/repo}
+  CG-->>GA: {job_id: "abc-123"}
+
+  loop Poll every 10s (max 60×)
+    GA->>CG: GET /api/jobs/abc-123
+    CG-->>GA: {status: "running", progress: 65}
+  end
+
+  CG-->>GA: {status: "completed"}
+  GA->>CG: GET /api/report/abc-123
+  CG-->>GA: Full results JSON
+
+  GA->>GA: Extract critical count\nfrom results.critical
+  alt critical > 0
+    GA->>GH: ::warning:: N critical issue(s) found
+    GA->>DEV: PR annotation with issue summary
+  else
+    GA->>GH: ✅ CodeGuardian passed
+  end
+
+  GA->>CG: GET /api/report/abc-123/sarif
+  CG-->>GA: SARIF 2.1.0 JSON
+  GA->>GH: Upload SARIF to\nSecurity > Code scanning
 ```
 
 ---
@@ -754,46 +1367,58 @@ wget https://cwe.mitre.org/data/xml/cwec_latest.xml.zip
 CodeGuardian/
 ├── agents/
 │   ├── __init__.py
+│   ├── base_agent.py
 │   ├── security_agent.py
-│   ├── performance_agent.py
 │   ├── quality_agent.py
-│   ├── test_agent.py
-│   ├── bug_predictor_agent.py
-│   └── orchestrator_agent.py
+│   ├── performance_agent.py
+│   ├── coverage_agent.py
+│   ├── orchestrator_agent.py
+│   ├── verification_agent.py
+│   └── review_agent.py
 ├── analyzers/
+│   ├── __init__.py
 │   ├── bandit_analyzer.py
-│   ├── semgrep_analyzer.py
+│   ├── builtin_analyzer.py
+│   ├── coverage_analyzer.py
+│   ├── eslint_analyzer.py
 │   ├── pylint_analyzer.py
-│   └── radon_analyzer.py
-├── models/
+│   ├── radon_analyzer.py
+│   ├── semgrep_analyzer.py
+├── auth/
+│   ├── dependencies.py
+│   ├── oauth.py
+│   ├── router.py
+│   └── security.py
+├── core/
+│   ├── analysis_runner.py
+│   ├── context.py
+│   └── issue.py
+├── db/
+│   ├── base.py
+│   ├── crud.py
+│   └── models.py
+├── llm/
 │   ├── llm_interface.py
-│   ├── local_model.py
-│   └── groq_model.py
-├── database/
-│   ├── cve_db.py
-│   ├── cwe_db.py
-│   └── learning_db.py
-├── api/
-│   ├── main.py
-│   └── routes.py
+│   ├── groq_client.py
+│   └── explanation_engine.py
+├── frontend/
+│   ├── src/
+│   ├── public/
+│   ├── package.json
+│   └── vite.config.js
 ├── tests/
-│   ├── test_agents.py
-│   ├── test_orchestrator.py
-│   └── test_integration.py
-├── benchmarks/
-│   ├── juliet_test.py
-│   ├── owasp_test.py
-│   └── real_world_test.py
+│   └── ...
 ├── config/
-│   ├── config.yaml
-│   └── agent_prompts.yaml
+│   └── config.yaml
 ├── docs/
-│   ├── architecture.md
-│   ├── api_reference.md
-│   └── user_guide.md
+│   └── ...
+├── reports/
+│   └── *_report.json
+├── app.py
+├── main.py
 ├── requirements.txt
-├── docker-compose.yml
 ├── README.md
+├── claude.md
 └── project.md
 ```
 
@@ -827,7 +1452,7 @@ CodeGuardian/
   - Caching opportunity identification
 - [ ] Unit tests for both agents
 
-**Week 3: Quality, Testing, Bug Predictor Agents**
+**Week 3: Quality, Testing, Verification Foundations**
 - [ ] Implement Code Quality Agent
   - Pylint integration
   - Style guide enforcement
@@ -836,13 +1461,13 @@ CodeGuardian/
   - Coverage.py integration
   - Gap analysis logic
   - Test suggestion generation
-- [ ] Implement Bug Predictor Agent
-  - CVE pattern training
-  - Risk scoring model
-  - Historical data integration
+- [ ] Implement Verification Agent foundations
+  - Verification status model (confirmed/likely/uncertain/false_positive)
+  - Confidence scoring logic
+  - Evidence capture schema
 - [ ] Unit tests for all three agents
 
-**Deliverable:** 5 working specialist agents with basic functionality
+**Deliverable:** 4 specialist agents + verification/review foundations
 
 ---
 
@@ -1201,18 +1826,18 @@ python benchmark/generate_report.py --output=results/real_world.pdf
 #### Member 2: Security & Analysis Lead
 **Primary Responsibilities:**
 - Security Auditor Agent implementation
-- Bug Predictor Agent implementation
+- Verification Agent implementation
 - CVE/CWE database integration
 - Vulnerability detection logic
-- ML model for bug prediction
+- Correctness verification heuristics and confidence scoring
 - Security pattern library
 - Benchmark testing (Juliet, OWASP)
 
 **Weekly Tasks:**
 - Week 1: Bandit, Semgrep setup
 - Week 2: Security Agent development
-- Week 3: Bug Predictor Agent development
-- Week 4-8: CVE database integration, ML training
+- Week 3: Verification Agent development
+- Week 4-8: CVE database integration, verification tuning
 - Week 9-12: Advanced vulnerability detection
 - Week 13-15: Security-focused evaluation
 - Week 16-18: Security documentation
@@ -1439,7 +2064,7 @@ Analysis Time: 47 seconds
 🔴 CRITICAL: SQL Injection Vulnerability
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 Location: Line 45, process_user_data()
-Agents: Security (CRITICAL), Bug Predictor (HIGH)
+Agents: Security (CRITICAL), Verification (confirmed)
 
 [Detailed recommendation...]
 
@@ -1616,8 +2241,8 @@ TOTAL: $0
 
 ---
 
-**Status:** ✅ Ready for Implementation  
-**Last Updated:** January 29, 2026  
+**Status:** 🚧 Active Development  
+**Last Updated:** March 26, 2026  
 **Version:** 1.0
 
 🚀 **Let's build CodeGuardian!**

@@ -1,21 +1,23 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react'
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { 
+import {
   CheckCircle, XCircle, Clock, AlertTriangle, Shield, Download,
   FileWarning, Flame, AlertOctagon, Info, Eye, Gauge, TestTube2,
   Lightbulb, ArrowLeft, Loader, FileCode, BarChart3, TrendingDown,
-  ExternalLink, Copy, ChevronDown, ChevronUp, Hash
+  ExternalLink, Copy, ChevronDown, ChevronUp, Hash, ShieldCheck
 } from 'lucide-react'
 import axios from 'axios'
-import WorkflowTracker from '../components/WorkflowTracker'
-import '../components/WorkflowTracker.css'
+import PipelineFlow from '../components/PipelineFlow'
 
 /* ─── Agent meta for the live cards ────────────────────────── */
 const AGENTS = [
-  { key: 'security',    label: 'Security',    icon: Shield,    color: '#ef4444', bg: 'rgba(239,68,68,.08)',  stepId: 'security' },
-  { key: 'quality',     label: 'Quality',     icon: Eye,       color: '#3b82f6', bg: 'rgba(59,130,246,.08)', stepId: 'quality' },
-  { key: 'performance', label: 'Performance', icon: Gauge,     color: '#10b981', bg: 'rgba(16,185,129,.08)', stepId: 'performance' },
-  { key: 'coverage',    label: 'Coverage',    icon: TestTube2, color: '#8b5cf6', bg: 'rgba(139,92,246,.08)', stepId: 'coverage' },
+  { key: 'security',    label: 'Security',     icon: Shield,    color: '#ef4444', bg: 'rgba(239,68,68,.08)',  stepId: 'security' },
+  { key: 'quality',     label: 'Quality',      icon: Eye,       color: '#3b82f6', bg: 'rgba(59,130,246,.08)', stepId: 'quality' },
+  { key: 'performance', label: 'Performance',  icon: Gauge,     color: '#10b981', bg: 'rgba(16,185,129,.08)', stepId: 'performance' },
+  { key: 'coverage',    label: 'Coverage',     icon: TestTube2, color: '#8b5cf6', bg: 'rgba(139,92,246,.08)', stepId: 'coverage' },
+  { key: 'orchestrate', label: 'Orchestrator', icon: BarChart3,   color: '#F59E0B', bg: 'rgba(245,158,11,.08)',  stepId: 'orchestrate' },
+  { key: 'verify',      label: 'Verification', icon: ShieldCheck, color: '#34D399', bg: 'rgba(52,211,153,.08)',  stepId: 'verify' },
+  { key: 'review',      label: 'AI Review',    icon: Lightbulb,   color: '#A78BFA', bg: 'rgba(167,139,250,.08)', stepId: 'review' },
 ]
 
 function getStepByID(workflow, id) {
@@ -24,6 +26,70 @@ function getStepByID(workflow, id) {
     for (const step of phase.steps)
       if (step.id === id) return step
   return null
+}
+
+/* ── Executive Review panel ─────────────────────────────────── */
+function ExecutiveReview({ review }) {
+  if (!review) return null
+  const score = review.health_score ?? 0
+  const grade = review.grade ?? '?'
+  const r = 42
+  const circ = 2 * Math.PI * r
+  const dash = circ * (score / 100)
+  const gradeColor = grade === 'A' ? '#22C55E' : grade === 'B' ? '#22D3EE'
+    : grade === 'C' ? '#EAB308' : grade === 'D' ? '#F97316' : '#EF4444'
+
+  return (
+    <div className="executive-review glass-card">
+      <div style={{ position: 'relative', width: 100, height: 100, flexShrink: 0 }}>
+        <svg width="100" height="100" viewBox="0 0 100 100">
+          <circle cx="50" cy="50" r={r} fill="none" stroke="var(--ring-track)" strokeWidth="8" />
+          <circle cx="50" cy="50" r={r} fill="none"
+            stroke={gradeColor}
+            strokeWidth="8"
+            strokeDasharray={`${dash} ${circ}`}
+            strokeLinecap="round"
+            transform="rotate(-90 50 50)"
+            style={{ transition: 'stroke-dasharray 1s ease' }}
+          />
+        </svg>
+        <div style={{
+          position: 'absolute', inset: 0,
+          display: 'flex', flexDirection: 'column',
+          alignItems: 'center', justifyContent: 'center',
+        }}>
+          <span style={{ fontSize: '1.5rem', fontWeight: 900, color: gradeColor, lineHeight: 1 }}>{grade}</span>
+          <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{score}/100</span>
+        </div>
+      </div>
+
+      <div className="review-details">
+        <h3>Executive Review</h3>
+        {review.risk_summary && (
+          <p className="risk-summary">{review.risk_summary}</p>
+        )}
+        {review.top_fixes?.length > 0 && (
+          <>
+            <p style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', margin: '0.75rem 0 0.5rem' }}>Top Fixes</p>
+            <ul className="top-fixes">
+              {review.top_fixes.slice(0, 5).map((fix, i) => <li key={i}>{fix}</li>)}
+            </ul>
+          </>
+        )}
+        {review.priority_areas?.length > 0 && (
+          <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+            {review.priority_areas.map((area, i) => (
+              <span key={i} style={{
+                background: 'var(--accent-glow)', border: '1px solid rgba(99,102,241,0.2)',
+                color: 'var(--accent)', fontSize: '0.72rem', fontWeight: 700,
+                padding: '0.15rem 0.55rem', borderRadius: '999px',
+              }}>{area}</span>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
 }
 
 /* ═══════════════════════════════════════════════════════════════ */
@@ -35,9 +101,11 @@ function ResultsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [selectedSeverity, setSelectedSeverity] = useState('all')
+  const [selectedVerification, setSelectedVerification] = useState('all')
+  const [searchText, setSearchText] = useState('')
   const [downloadingPDF, setDownloadingPDF] = useState(false)
   const intervalRef = useRef(null)
-  const resultsFetchedRef = useRef(false)   // ← prevents infinite re-fetch
+  const resultsFetchedRef = useRef(false)
 
   /* ── Fetch report ONCE ──────────────────────────────────── */
   const fetchResults = useCallback(async () => {
@@ -48,7 +116,7 @@ function ResultsPage() {
       setResults(res.data)
     } catch (err) {
       console.error('Failed to fetch results:', err)
-      resultsFetchedRef.current = false     // allow retry
+      resultsFetchedRef.current = false
     }
   }, [jobId])
 
@@ -57,7 +125,6 @@ function ResultsPage() {
     try {
       const res = await axios.get(`/api/jobs/${jobId}`)
       setJob(res.data)
-
       if (res.data.status === 'completed') {
         if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null }
         fetchResults()
@@ -76,8 +143,8 @@ function ResultsPage() {
 
   useEffect(() => {
     resultsFetchedRef.current = false
-    fetchJobStatus()                           // first fetch immediately
-    intervalRef.current = setInterval(fetchJobStatus, 1200) // faster polling
+    fetchJobStatus()
+    intervalRef.current = setInterval(fetchJobStatus, 1200)
     return () => { if (intervalRef.current) clearInterval(intervalRef.current) }
   }, [jobId]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -85,7 +152,7 @@ function ResultsPage() {
   const downloadPDFReport = async () => {
     try {
       setDownloadingPDF(true)
-      const res = await axios.get(`http://localhost:8000/api/report/${jobId}/pdf`, { responseType: 'blob' })
+      const res = await axios.get(`/api/report/${jobId}/pdf`, { responseType: 'blob' })
       const url = window.URL.createObjectURL(new Blob([res.data]))
       const a = document.createElement('a')
       a.href = url
@@ -97,7 +164,12 @@ function ResultsPage() {
     } finally { setDownloadingPDF(false) }
   }
 
-  /* ── Severity icon ──────────────────────────────────────── */
+  const formatFilePath = (filePath) => {
+    if (!filePath) return ''
+    const parts = filePath.replace(/\\/g, '/').split('/')
+    return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : filePath
+  }
+
   const getSeverityIcon = (sev) => {
     switch (sev) {
       case 'CRITICAL': return <AlertOctagon size={18} className="icon-critical" />
@@ -108,8 +180,18 @@ function ResultsPage() {
     }
   }
 
-  const allIssues = job?.results?.issues || results?.issues || []
-  const filteredIssues = allIssues.filter(i => selectedSeverity === 'all' || i.severity === selectedSeverity)
+  const reviewData = job?.results?.review || results?.review || null
+  const allIssues = useMemo(() => job?.results?.issues || results?.issues || [], [job, results])
+  const filteredIssues = useMemo(() => allIssues.filter(i => {
+    const sevOk = selectedSeverity === 'all' || i.severity === selectedSeverity
+    const verOk = selectedVerification === 'all' || i.verification_status === selectedVerification
+    const textOk = !searchText || (
+      (i.title || i.type || '').toLowerCase().includes(searchText.toLowerCase()) ||
+      (i.description || i.tool_message || '').toLowerCase().includes(searchText.toLowerCase()) ||
+      (i.file || i.file_path || '').toLowerCase().includes(searchText.toLowerCase())
+    )
+    return sevOk && verOk && textOk
+  }), [allIssues, selectedSeverity, selectedVerification, searchText])
 
   /* ── Loading ────────────────────────────────────────────── */
   if (loading && !job) {
@@ -119,15 +201,13 @@ function ResultsPage() {
           <h1>Analysis Results</h1>
           <p className="job-id-label">Job <code>{jobId.slice(0, 8)}</code></p>
         </div>
-
-        {/* Skeleton pipeline preview */}
         <div className="pipeline-skeleton">
           <div className="skel-header">
             <div className="skel-dot skel-pulse" />
             <span>Connecting to pipeline…</span>
           </div>
           <div className="skel-canvas">
-            {['Setup', 'Analysis', 'Report'].map((label, i) => (
+            {['Setup', 'Analysis', 'Synthesis', 'Report'].map((label, i) => (
               <React.Fragment key={label}>
                 <div className="skel-phase">
                   <span className="skel-phase-label">{label}</span>
@@ -138,15 +218,8 @@ function ResultsPage() {
                       <div className="skel-line skel-w40" />
                     </div>
                   </div>
-                  {label === 'Analysis' && (
-                    <>
-                      <div className="skel-node"><div className="skel-icon" /><div className="skel-lines"><div className="skel-line skel-w50" /><div className="skel-line skel-w30" /></div></div>
-                      <div className="skel-node"><div className="skel-icon" /><div className="skel-lines"><div className="skel-line skel-w70" /><div className="skel-line skel-w40" /></div></div>
-                      <div className="skel-node"><div className="skel-icon" /><div className="skel-lines"><div className="skel-line skel-w55" /><div className="skel-line skel-w35" /></div></div>
-                    </>
-                  )}
                 </div>
-                {i < 2 && <div className="skel-arrow skel-pulse">→</div>}
+                {i < 3 && <div className="skel-arrow skel-pulse">→</div>}
               </React.Fragment>
             ))}
           </div>
@@ -182,9 +255,9 @@ function ResultsPage() {
         <p className="job-id-label">Job <code>{jobId.slice(0, 8)}</code></p>
       </div>
 
-      {/* ── Workflow pipeline ─── */}
+      {/* ── Workflow pipeline (interactive React Flow) ─── */}
       {job?.workflow && (
-        <WorkflowTracker workflow={job.workflow} progress={job.progress} currentStep={job.current_step} />
+        <PipelineFlow workflow={job.workflow} progress={job.progress} />
       )}
 
       {/* ── Agent-by-agent live cards ─── */}
@@ -199,16 +272,14 @@ function ResultsPage() {
 
             return (
               <div key={key} className={`agent-live-card alc-${status}`}>
-                {/* accent bar */}
                 <div className="alc-bar" style={{ background: color }}>
                   {status === 'running' && <div className="alc-bar-sweep" style={{ background: `linear-gradient(90deg, transparent, ${color}, transparent)` }} />}
                 </div>
-
                 <div className="alc-inner">
                   <div className="alc-head">
                     <div className="alc-icon" style={{ background: bg, color }}>
                       {status === 'running'
-                        ? <Loader size={20} className="wf-spin" />
+                        ? <Loader size={20} className="n8n-spin" />
                         : status === 'completed'
                         ? <CheckCircle size={20} />
                         : <Icon size={20} />}
@@ -220,12 +291,12 @@ function ResultsPage() {
                       </span>
                     </div>
                   </div>
-
-                  <div className="alc-metrics">
-                    <span className="alc-count" style={{ color }}>{issues}</span>
-                    <span className="alc-count-label">issues</span>
-                  </div>
-
+                  {(key !== 'orchestrate' && key !== 'review') && (
+                    <div className="alc-metrics">
+                      <span className="alc-count" style={{ color }}>{issues}</span>
+                      <span className="alc-count-label">issues</span>
+                    </div>
+                  )}
                   {detail && <p className="alc-detail">{detail}</p>}
                   {dur != null && <p className="alc-dur">{dur}s</p>}
                 </div>
@@ -252,6 +323,9 @@ function ResultsPage() {
       {/* ═══ COMPLETED ═══ */}
       {job?.status === 'completed' && job.results && (
         <>
+          {/* ── Executive Review ─── */}
+          <ExecutiveReview review={reviewData} />
+
           {/* ── Summary Hero Card ─── */}
           <div className="report-summary-card">
             <div className="summary-header">
@@ -280,10 +354,10 @@ function ResultsPage() {
               <div className="severity-breakdown">
                 <div className="severity-bar-track">
                   {[
-                    { key: 'critical', count: job.results.critical, color: 'var(--danger)' },
+                    { key: 'critical', count: job.results.critical, color: 'var(--critical)' },
                     { key: 'high',     count: job.results.high,     color: 'var(--high)' },
-                    { key: 'medium',   count: job.results.medium,   color: 'var(--warning)' },
-                    { key: 'low',      count: job.results.low,      color: 'var(--success)' },
+                    { key: 'medium',   count: job.results.medium,   color: 'var(--medium)' },
+                    { key: 'low',      count: job.results.low,      color: 'var(--low)' },
                   ].map(s => s.count > 0 && (
                     <div key={s.key} className="severity-bar-segment"
                          style={{ width: `${(s.count / job.results.total_issues) * 100}%`, background: s.color }}
@@ -292,10 +366,10 @@ function ResultsPage() {
                 </div>
                 <div className="severity-bar-legend">
                   {[
-                    { key: 'critical', label: 'Critical', count: job.results.critical, color: 'var(--danger)' },
+                    { key: 'critical', label: 'Critical', count: job.results.critical, color: 'var(--critical)' },
                     { key: 'high',     label: 'High',     count: job.results.high,     color: 'var(--high)' },
-                    { key: 'medium',   label: 'Medium',   count: job.results.medium,   color: 'var(--warning)' },
-                    { key: 'low',      label: 'Low',      count: job.results.low,      color: 'var(--success)' },
+                    { key: 'medium',   label: 'Medium',   count: job.results.medium,   color: 'var(--medium)' },
+                    { key: 'low',      label: 'Low',      count: job.results.low,      color: 'var(--low)' },
                   ].filter(s => s.count > 0).map(s => (
                     <span key={s.key} className="legend-item">
                       <span className="legend-dot" style={{ background: s.color }} />
@@ -314,7 +388,7 @@ function ResultsPage() {
               { cls: 'stat-critical', icon: AlertOctagon, n: job.results.critical,     label: 'Critical' },
               { cls: 'stat-high',     icon: Flame,        n: job.results.high,         label: 'High' },
               { cls: 'stat-medium',   icon: AlertTriangle,n: job.results.medium,       label: 'Medium' },
-              { cls: 'stat-low',      icon: Info,         n: job.results.low,           label: 'Low' },
+              { cls: 'stat-low',      icon: Info,         n: job.results.low,          label: 'Low' },
             ].map(s => (
               <div key={s.cls} className={`stat-card ${s.cls}`}
                    onClick={() => setSelectedSeverity(s.cls === 'stat-total' ? 'all' : s.label.toUpperCase())}
@@ -334,7 +408,7 @@ function ResultsPage() {
             <div className="agent-breakdown">
               <h3 className="section-label"><FileCode size={16} /> Agent Breakdown</h3>
               <div className="agent-breakdown-grid">
-                {AGENTS.map(({ key, label, icon: Icon, color, bg }) => {
+                {AGENTS.filter(a => a.key !== 'orchestrate' && a.key !== 'review' && a.key !== 'verify').map(({ key, label, icon: Icon, color, bg }) => {
                   const count = job.results.by_agent[key] ?? 0
                   return (
                     <div key={key} className="agent-breakdown-card">
@@ -358,12 +432,45 @@ function ResultsPage() {
             </div>
           )}
 
-          {/* Filter + Download */}
+          {/* ── Verification Breakdown ─── */}
+          {job.results.verification && (
+            <div className="verification-breakdown glass-card">
+              <h3 className="section-label"><ShieldCheck size={16} /> Verification Breakdown</h3>
+              <div className="ver-grid">
+                {[
+                  { k: 'confirmed',     l: 'Confirmed',      color: '#22C55E', icon: '✓' },
+                  { k: 'likely',        l: 'Likely',         color: '#22D3EE', icon: '~' },
+                  { k: 'uncertain',     l: 'Uncertain',      color: '#EAB308', icon: '?' },
+                  { k: 'false_positive',l: 'False Positive', color: '#94A3B8', icon: '✗' },
+                ].map(({ k, l, color, icon }) => {
+                  const n = job.results.verification[k] ?? 0
+                  return (
+                    <div key={k} className={`ver-card ${selectedVerification === k ? 'ver-card-active' : ''}`}
+                         style={{ '--ver-color': color }}
+                         onClick={() => setSelectedVerification(v => v === k ? 'all' : k)}
+                         role="button" tabIndex={0}
+                         onKeyDown={e => e.key === 'Enter' && setSelectedVerification(v => v === k ? 'all' : k)}>
+                      <span className="ver-icon">{icon}</span>
+                      <span className="ver-count">{n}</span>
+                      <span className="ver-label">{l}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Filter + Search */}
           <div className="glass-card filter-card">
             <div className="filter-bar">
               <h3><Hash size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />Issues Found</h3>
+              <input
+                className="filter-search"
+                placeholder="Search issues…"
+                value={searchText}
+                onChange={e => setSearchText(e.target.value)}
+              />
             </div>
-
             <div className="severity-filters" style={{ marginTop: '1rem' }}>
               {[
                 { k: 'all',      l: 'All',      c: job.results.total_issues },
@@ -377,6 +484,14 @@ function ResultsPage() {
                 </button>
               ))}
             </div>
+            {selectedVerification !== 'all' && (
+              <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Verification:</span>
+                <button className="filter-btn active" onClick={() => setSelectedVerification('all')}>
+                  {selectedVerification.replace('_', ' ')} ×
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Issues list */}
@@ -389,20 +504,39 @@ function ResultsPage() {
               </div>
             ) : (
               filteredIssues.map((issue, idx) => (
-                <div key={idx} className={`issue-card issue-sev-${issue.severity.toLowerCase()}`}>
+                <div key={idx} className={`issue-card issue-sev-${(issue.severity || '').toLowerCase()}`}>
                   <div className="issue-header">
                     <div className="issue-title">
                       {getSeverityIcon(issue.severity)}
-                      <h4>{issue.title}</h4>
+                      <h4>{issue.title || issue.type}</h4>
                     </div>
-                    <span className={`severity-badge severity-${issue.severity.toLowerCase()}`}>
-                      {issue.severity}
-                    </span>
+                    <div className="issue-badges">
+                      {issue.debate_summary && (
+                        <span className="orchestrator-badge">⚖ Debated</span>
+                      )}
+                      {issue.final_priority != null && (
+                        <span className="priority-badge">P{issue.final_priority}</span>
+                      )}
+                      {issue.verification_status && (
+                        <span className={`ver-badge ver-badge-${issue.verification_status}`}
+                              title={issue.verification_reason || issue.verification_status}>
+                          {issue.verification_status === 'confirmed'      ? '✓ Confirmed'
+                           : issue.verification_status === 'likely'       ? '~ Likely'
+                           : issue.verification_status === 'uncertain'    ? '? Uncertain'
+                           : issue.verification_status === 'false_positive'? '✗ FP'
+                           : issue.verification_status}
+                        </span>
+                      )}
+                      <span className={`severity-badge severity-${(issue.severity || '').toLowerCase()}`}>
+                        {issue.severity}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="issue-meta">
                     <span className="issue-category">{issue.category}</span>
                     {issue.agent && <span className="issue-agent">{issue.agent}</span>}
+                    {issue.agent_name && !issue.agent && <span className="issue-agent">{issue.agent_name}</span>}
                     {issue.rule_id && <span className="issue-rule">{issue.rule_id}</span>}
                     {issue.time_complexity && (
                       <span className="issue-complexity" title="Time Complexity">
@@ -416,21 +550,36 @@ function ResultsPage() {
                         SC: {issue.space_complexity}
                       </span>
                     )}
-                    {issue.file && (
-                      <span className="issue-location">
+                    {(issue.file || issue.file_path) && (
+                      <span className="issue-location" title={issue.file || issue.file_path}>
                         <FileCode size={11} style={{ marginRight: 3, verticalAlign: 'middle' }} />
-                        {issue.file}{issue.line ? `:${issue.line}` : ''}
+                        {formatFilePath(issue.file || issue.file_path)}{(issue.line || issue.line_number) ? `:${issue.line || issue.line_number}` : ''}
                       </span>
                     )}
                   </div>
 
-                  <p className="issue-description">{issue.description}</p>
+                  <p className="issue-description">{issue.description || issue.tool_message}</p>
+
+                  {/* Debate summary callout */}
+                  {issue.debate_summary && (
+                    <div className="debate-callout">
+                      <span className="debate-callout-label">⚖ LLM Debate:</span>
+                      <span>{issue.debate_summary}</span>
+                    </div>
+                  )}
+
+                  {/* Orchestrator notes */}
+                  {issue.orchestrator_notes && (
+                    <div className="orch-notes">
+                      🔀 {issue.orchestrator_notes}
+                    </div>
+                  )}
 
                   {issue.code_snippet && (
                     <div className="code-snippet-wrapper">
                       <div className="code-snippet-header">
                         <span>Code</span>
-                        {issue.line && <span className="code-line-num">Line {issue.line}</span>}
+                        {(issue.line || issue.line_number) && <span className="code-line-num">Line {issue.line || issue.line_number}</span>}
                       </div>
                       <pre className="code-snippet"><code>{issue.code_snippet}</code></pre>
                     </div>

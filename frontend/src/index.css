@@ -1,191 +1,24 @@
 /* ═══════════════════════════════════════════════════════════════
-   CodeGuardian – macOS-Fluid Design Tokens
+   CodeGuardian – Global Reset & Font Import
+   Dark-only design — all theme tokens live in App.css
    ═══════════════════════════════════════════════════════════════ */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
-
-/* ═══════════════════════════════════════════════════════════════
-   LIGHT THEME (default)
-   ═══════════════════════════════════════════════════════════════ */
-:root {
-  /* Palette */
-  --primary: #007aff;
-  --primary-dark: #0062d1;
-  --primary-light: rgba(0, 122, 255, .10);
-  --secondary: #af52de;
-  --secondary-light: rgba(175, 82, 222, .10);
-  --success: #30d158;
-  --success-light: rgba(48, 209, 88, .10);
-  --warning: #ff9f0a;
-  --warning-light: rgba(255, 159, 10, .10);
-  --danger: #ff3b30;
-  --danger-light: rgba(255, 59, 48, .10);
-  --high: #ff9500;
-  --high-light: rgba(255, 149, 0, .10);
-
-  /* Neutrals */
-  --text-primary: #1c1c1e;
-  --text-secondary: #8e8e93;
-  --text-tertiary: #aeaeb2;
-  --dark: #1c1c1e;
-  --dark-600: #2c2c2e;
-  --gray: #8e8e93;
-  --gray-300: #aeaeb2;
-  --gray-200: #c7c7cc;
-  --light: #f2f2f7;
-  --white: #ffffff;
-  --border: rgba(0, 0, 0, .06);
-
-  /* Surfaces */
-  --surface-bg: linear-gradient(160deg, #f0f0f5 0%, #e8eaf0 40%, #f2f2f7 100%);
-  --surface-card: rgba(255, 255, 255, .72);
-  --surface-elevated: rgba(255, 255, 255, .85);
-  --surface-input: rgba(255, 255, 255, .7);
-  --surface-code: #1c1c1e;
-  --surface-code-text: #e5e5ea;
-  --surface-code-border: #2c2c2e;
-
-  /* Glass */
-  --glass-bg: rgba(255, 255, 255, .72);
-  --glass-border: rgba(255, 255, 255, .45);
-  --glass-shadow: 0 2px 20px rgba(0, 0, 0, .06), 0 0 0 .5px rgba(0, 0, 0, .04);
-  --glass-blur: blur(20px) saturate(180%);
-
-  /* Navbar */
-  --nav-bg: rgba(255, 255, 255, .65);
-  --nav-border: rgba(0, 0, 0, .08);
-  --nav-text: #1c1c1e;
-
-  /* Footer */
-  --footer-bg: rgba(255, 255, 255, .55);
-  --footer-border: rgba(0, 0, 0, .06);
-
-  /* Radii & transitions */
-  --radius: 14px;
-  --radius-lg: 20px;
-  --radius-sm: 10px;
-  --transition: .3s cubic-bezier(.4, 0, .2, 1);
-  --bounce: .45s cubic-bezier(.34, 1.56, .64, 1);
-
-  /* Shadows */
-  --shadow: rgba(0, 0, 0, .04);
-  --shadow-lg: rgba(0, 0, 0, .08);
-
-  /* Misc */
-  --scrollbar-thumb: rgba(0, 0, 0, .15);
-  --scrollbar-thumb-hover: rgba(0, 0, 0, .25);
-  --spinner-track: rgba(0, 0, 0, .06);
-  --overlay-subtle: rgba(0, 0, 0, .03);
-  --dashed-border: rgba(0, 0, 0, .08);
-  --tab-border: rgba(0, 0, 0, .06);
-  --recommendation-text: #1a5c2e;
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   DARK THEME
-   ═══════════════════════════════════════════════════════════════ */
-[data-theme="dark"] {
-  /* Palette – slightly adjusted for dark backgrounds */
-  --primary: #0a84ff;
-  --primary-dark: #409cff;
-  --primary-light: rgba(10, 132, 255, .15);
-  --secondary: #bf5af2;
-  --secondary-light: rgba(191, 90, 242, .15);
-  --success: #30d158;
-  --success-light: rgba(48, 209, 88, .15);
-  --warning: #ffd60a;
-  --warning-light: rgba(255, 214, 10, .15);
-  --danger: #ff453a;
-  --danger-light: rgba(255, 69, 58, .15);
-  --high: #ff9f0a;
-  --high-light: rgba(255, 159, 10, .15);
-
-  /* Neutrals */
-  --text-primary: #f5f5f7;
-  --text-secondary: #98989d;
-  --text-tertiary: #6e6e73;
-  --dark: #f5f5f7;
-  --dark-600: #e5e5ea;
-  --gray: #98989d;
-  --gray-300: #6e6e73;
-  --gray-200: #48484a;
-  --light: #1c1c1e;
-  --white: #1c1c1e;
-  --border: rgba(255, 255, 255, .08);
-
-  /* Surfaces */
-  --surface-bg: linear-gradient(160deg, #0d0d0f 0%, #121215 40%, #0d0d0f 100%);
-  --surface-card: rgba(44, 44, 46, .65);
-  --surface-elevated: rgba(58, 58, 60, .7);
-  --surface-input: rgba(44, 44, 46, .6);
-  --surface-code: #0d0d0f;
-  --surface-code-text: #e5e5ea;
-  --surface-code-border: rgba(255, 255, 255, .06);
-
-  /* Glass */
-  --glass-bg: rgba(44, 44, 46, .55);
-  --glass-border: rgba(255, 255, 255, .08);
-  --glass-shadow: 0 2px 24px rgba(0, 0, 0, .3), 0 0 0 .5px rgba(255, 255, 255, .04);
-  --glass-blur: blur(20px) saturate(180%);
-
-  /* Navbar */
-  --nav-bg: rgba(28, 28, 30, .75);
-  --nav-border: rgba(255, 255, 255, .06);
-  --nav-text: #f5f5f7;
-
-  /* Footer */
-  --footer-bg: rgba(28, 28, 30, .65);
-  --footer-border: rgba(255, 255, 255, .06);
-
-  /* Shadows */
-  --shadow: rgba(0, 0, 0, .2);
-  --shadow-lg: rgba(0, 0, 0, .35);
-
-  /* Misc */
-  --scrollbar-thumb: rgba(255, 255, 255, .15);
-  --scrollbar-thumb-hover: rgba(255, 255, 255, .25);
-  --spinner-track: rgba(255, 255, 255, .08);
-  --overlay-subtle: rgba(255, 255, 255, .04);
-  --dashed-border: rgba(255, 255, 255, .1);
-  --tab-border: rgba(255, 255, 255, .06);
-  --recommendation-text: #c8e6d0;
-}
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text',
-    'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background: var(--surface-bg);
-  color: var(--text-primary);
-  line-height: 1.6;
   min-height: 100vh;
-  transition: background .4s ease, color .4s ease;
-}
-
-code {
-  font-family: 'SF Mono', 'JetBrains Mono', 'Fira Code', monospace;
-  background: var(--light);
-  padding: 2px 6px;
-  border-radius: 5px;
-  font-size: .85em;
-}
-
-h1, h2, h3, h4, h5, h6 {
-  margin-bottom: .75rem;
-  font-weight: 700;
-  letter-spacing: -.025em;
-  line-height: 1.2;
-  color: var(--text-primary);
 }
 
 button { cursor: pointer; border: none; outline: none; font-family: inherit; }
 a { text-decoration: none; color: inherit; }
-input, textarea { font-family: inherit; color: var(--text-primary); }
+input, textarea, select { font-family: inherit; }
 
-/* macOS-style scrollbar */
-::-webkit-scrollbar { width: 7px; height: 7px; }
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.22); }

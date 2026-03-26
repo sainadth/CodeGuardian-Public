@@ -3,49 +3,122 @@ CodeGuardian - FastAPI Web Application
 Main entry point for the web interface
 """
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File
+from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.middleware.sessions import SessionMiddleware
 from pydantic import BaseModel, HttpUrl
 from typing import Optional, List, Dict, Any
+from contextlib import asynccontextmanager
 import uvicorn
 import asyncio
 import os
+import re
 import json
 import tempfile
-import shutil
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import uuid
-import time
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
 load_dotenv()
 
-from agents.security_agent import SecurityAgent
-from agents.quality_agent import QualityAgent
-from agents.performance_agent import PerformanceAgent
-from agents.coverage_agent import TestCoverageAgent
-from core.context import ProjectContext
+from core.analysis_runner import AnalysisRunner, apply_step_update
 from utils.github_utils import GitHubRepoAnalyzer
-from utils.report_generator import ReportGenerator
 from utils.pdf_generator import generate_pdf_report
-from utils.language_detector import LanguageDetector
-from llm.groq_client import GroqClient
+from db.base import get_db, init_db
+from db.models import User, Job, WatchedRepo
+import db.crud as crud
+from utils.sarif_generator import generate_sarif
+from auth.dependencies import get_current_user_optional, require_user
+from auth.router import router as auth_router
+from auth.oauth import router as oauth_router
+from sqlalchemy.ext.asyncio import AsyncSession
+
+# ── Constants ──
+MAX_UPLOAD_SIZE = 10 * 1024 * 1024   # 10 MB per file
+MAX_FILES = 50
+MAX_JOBS = 100
+JOB_TTL_SECONDS = 24 * 60 * 60      # 24 hours
+
+ALLOWED_EXTENSIONS = {
+    ".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs",
+    ".java", ".go", ".rs", ".c", ".cpp", ".h", ".hpp",
+    ".cs", ".rb", ".php", ".kt", ".swift", ".scala",
+    ".sh", ".bash", ".json", ".yaml", ".yml", ".toml",
+    ".xml", ".html", ".css", ".scss", ".sql", ".md", ".txt",
+}
+
+
+def secure_filename(filename: str) -> str:
+    """Sanitize a filename to prevent path traversal."""
+    filename = filename.replace("/", "_").replace("\\", "_").replace("\0", "")
+    filename = filename.lstrip(". ")
+    filename = re.sub(r'[<>:"|?*]', "_", filename)
+    return filename or "unnamed_file"
+
+
+# ── In-memory job cache (used by background thread to write progress) ──
+# The DB is the source of truth; this cache lets the sync AnalysisRunner
+# write progress without blocking an async session.
+analysis_jobs: Dict[str, dict] = {}
+
+
+# ── Job cleanup ──
+async def _cleanup_expired_jobs():
+    """Periodically remove jobs older than JOB_TTL_SECONDS."""
+    from db.base import AsyncSessionLocal
+    while True:
+        await asyncio.sleep(300)  # check every 5 minutes
+        cutoff = datetime.now(timezone.utc) - timedelta(seconds=JOB_TTL_SECONDS)
+        try:
+            async with AsyncSessionLocal() as db:
+                expired_ids = await crud.delete_expired_jobs(db, cutoff)
+                await db.commit()
+            for job_id in expired_ids:
+                for suffix in ("_report.json", "_report.pdf"):
+                    path = Path("reports") / f"{job_id}{suffix}"
+                    if path.exists():
+                        path.unlink()
+                analysis_jobs.pop(job_id, None)
+            if expired_ids:
+                print(f"  Cleaned up {len(expired_ids)} expired jobs")
+        except Exception as e:
+            print(f"  Cleanup error: {e}")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await init_db()
+    task = asyncio.create_task(_cleanup_expired_jobs())
+    yield
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+
 
 # Initialize FastAPI app
 app = FastAPI(
     title="CodeGuardian API",
     description="Multi-Agent Code Review & Security Analysis System",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+# Session middleware (required for OAuth PKCE state)
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=os.getenv("SESSION_SECRET_KEY", "change-me-in-production"),
 )
 
 # Add exception handler for debugging
 @app.exception_handler(Exception)
 async def global_exception_handler(request, exc):
-    print(f"❌ UNHANDLED EXCEPTION: {type(exc).__name__}: {str(exc)}")
+    print(f"UNHANDLED EXCEPTION: {type(exc).__name__}: {str(exc)}")
     import traceback
     traceback.print_exc()
     return JSONResponse(
@@ -54,21 +127,31 @@ async def global_exception_handler(request, exc):
     )
 
 # CORS middleware for React frontend
+_cors_env = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:5173")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:5173"],
+    allow_origins=[o.strip() for o in _cors_env.split(",")],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# In-memory storage for analysis jobs
-analysis_jobs = {}
+# Register auth routers
+app.include_router(auth_router)
+app.include_router(oauth_router)
 
 # Request/Response Models
 class GitHubAnalysisRequest(BaseModel):
     repo_url: HttpUrl
     groq_api_key: Optional[str] = None
+
+class WatchlistAdd(BaseModel):
+    repo_url: HttpUrl
+    frequency: str = "manual"  # "manual" | "daily" | "weekly"
+
+class WatchlistUpdate(BaseModel):
+    frequency: Optional[str] = None
+    is_active: Optional[bool] = None
 
 class LocalAnalysisRequest(BaseModel):
     groq_api_key: Optional[str] = None
@@ -109,9 +192,10 @@ def init_workflow(repo_url=""):
                 "id": "setup",
                 "label": "Setup",
                 "steps": [
-                    make_workflow_step("clone",      "Clone Repository",   "git-branch"),
-                    make_workflow_step("detect",     "Detect Languages",   "search"),
-                    make_workflow_step("context",    "Build Context",      "settings"),
+                    make_workflow_step("clone",   "Clone Repository",   "git-branch"),
+                    make_workflow_step("detect",  "Detect Languages",   "search"),
+                    make_workflow_step("context", "Build Context",      "settings"),
+                    make_workflow_step("deps",    "Dependency Audit",   "package"),
                 ],
             },
             {
@@ -122,6 +206,15 @@ def init_workflow(repo_url=""):
                     make_workflow_step("quality",     "Quality Check",     "check-circle"),
                     make_workflow_step("performance", "Performance Audit", "zap"),
                     make_workflow_step("coverage",    "Coverage Check",    "layers"),
+                ],
+            },
+            {
+                "id": "synthesis",
+                "label": "Synthesis",
+                "steps": [
+                    make_workflow_step("orchestrate", "Orchestrator",  "cpu"),
+                    make_workflow_step("verify",      "Verification",  "shield-check"),
+                    make_workflow_step("review",      "AI Review",     "star"),
                 ],
             },
             {
@@ -140,30 +233,9 @@ def init_workflow(repo_url=""):
         "repo_url": repo_url,
     }
 
-def _apply_step_update(wf, step_id, kwargs):
-    """Apply update to a step within a workflow dict"""
-    for phase in wf["phases"]:
-        for step in phase["steps"]:
-            if step["id"] == step_id:
-                if kwargs.get("status") == "running" and step["started_at"] is None:
-                    step["started_at"] = time.time()
-                if kwargs.get("status") in ("completed", "failed"):
-                    step["finished_at"] = time.time()
-                    if step["started_at"]:
-                        step["duration"] = round(step["finished_at"] - step["started_at"], 1)
-                step.update(kwargs)
-                return
-
-def update_step(job_id, step_id, **kwargs):
-    """Update a single workflow step on a job"""
-    wf = analysis_jobs[job_id].get("workflow")
-    if not wf:
-        return
-    _apply_step_update(wf, step_id, kwargs)
-
 def update_wf_step_direct(wf, step_id, **kwargs):
-    """Update a step directly on a workflow dict (before it's stored)"""
-    _apply_step_update(wf, step_id, kwargs)
+    """Update a step directly on a workflow dict (before it's stored)."""
+    apply_step_update(wf, step_id, kwargs)
 
 # Helper functions
 def get_groq_api_key(provided_key: Optional[str] = None) -> str:
@@ -179,211 +251,52 @@ def get_groq_api_key(provided_key: Optional[str] = None) -> str:
     return api_key
 
 
-def run_analysis_task(job_id: str, target_path: str, groq_api_key: str):
-    """Background task to run code analysis with granular workflow tracking.
-    NOTE: This must be a regular (non-async) function so FastAPI runs it
-    in a thread pool instead of on the event loop. The blocking agent.analyze()
-    calls would otherwise block the entire event loop, preventing the polling
-    endpoint from responding until the analysis finishes."""
-    try:
-        analysis_jobs[job_id]["status"] = "running"
-        analysis_jobs[job_id]["progress"] = 5
-
-        # ── STEP: Clone (already done before this function) ──
-        update_step(job_id, "clone", status="completed", detail="Repository cloned")
-        analysis_jobs[job_id]["progress"] = 10
-
-        # ── STEP: Detect Languages ──
-        update_step(job_id, "detect", status="running", detail="Scanning files…")
-        analyzer = GitHubRepoAnalyzer()
-        source_files = analyzer.get_source_files(target_path)
-        if not source_files:
-            raise Exception("No source files found in repository")
-
-        lang_stats = LanguageDetector.get_language_stats(source_files)
-        analysis_jobs[job_id]["workflow"]["languages"] = lang_stats
-        analysis_jobs[job_id]["workflow"]["files_total"] = len(source_files)
-
-        update_step(job_id, "detect", status="completed",
-                    detail=f"{len(source_files)} files · {len(lang_stats)} languages")
-        analysis_jobs[job_id]["progress"] = 15
-
-        # ── STEP: Build Context ──
-        update_step(job_id, "context", status="running", detail="Analyzing project structure…")
-        context = ProjectContext(target_path)
-        context_dict = context.to_dict()
-        update_step(job_id, "context", status="completed",
-                    detail=f"Project type: {context_dict.get('project_type', 'general')}")
-        analysis_jobs[job_id]["progress"] = 20
-
-        # ── STEP: Initialize agents ──
-        llm_client = None
+async def _persist_job_progress(job_id: str):
+    """Background coroutine: periodically flush the in-memory job dict to the DB."""
+    from db.base import AsyncSessionLocal
+    while True:
+        await asyncio.sleep(1)
+        job = analysis_jobs.get(job_id)
+        if not job:
+            break
         try:
-            llm_client = GroqClient(api_key=groq_api_key) if groq_api_key else GroqClient()
+            async with AsyncSessionLocal() as db:
+                await crud.update_job(
+                    db,
+                    job_id,
+                    status=job.get("status", "running"),
+                    progress=job.get("progress", 0),
+                    current_step=job.get("current_step", ""),
+                    results=job.get("results"),
+                    workflow=job.get("workflow"),
+                    error=job.get("error"),
+                )
+                await db.commit()
         except Exception as e:
-            print(f"⚠️  LLM unavailable, continuing with static analysis only: {e}")
+            print(f"  DB sync error for {job_id}: {e}")
 
-        security_agent  = SecurityAgent(groq_api_key=groq_api_key, use_llm=llm_client is not None, llm_client=llm_client)
-        quality_agent   = QualityAgent(groq_api_key=groq_api_key, llm_client=llm_client, use_llm=llm_client is not None)
-        perf_agent      = PerformanceAgent(groq_api_key=groq_api_key, llm_client=llm_client, use_llm=llm_client is not None)
-        coverage_agent  = TestCoverageAgent(groq_api_key=groq_api_key, llm_client=llm_client, use_llm=llm_client is not None)
+        if job.get("status") in ("completed", "failed"):
+            # Final flush, then stop
+            break
 
-        total_files = len(source_files)
-        all_issues = []
 
-        # per-agent accumulators
-        security_issues  = []
-        quality_issues   = []
-        perf_issues      = []
-        coverage_issues  = []
+def run_analysis_task(job_id: str, target_path: str, groq_api_key: str):
+    """Background task to run code analysis.
+    Regular (non-async) function so FastAPI runs it in a thread pool."""
+    runner = AnalysisRunner(analysis_jobs[job_id], job_id, target_path, groq_api_key)
+    runner.run()
 
-        # Partial results so the frontend can show progressive counts
-        agent_lists = {
-            "security": security_issues,
-            "quality": quality_issues,
-            "performance": perf_issues,
-            "coverage": coverage_issues,
-        }
 
-        def _update_partial_results():
-            """Push partial results so the frontend agent cards update live."""
-            sev_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
-            for iss in all_issues:
-                s = (iss.severity if hasattr(iss, 'severity') else iss.get("severity", "")).upper()
-                if s == "CRITICAL": sev_counts["critical"] += 1
-                elif s == "HIGH": sev_counts["high"] += 1
-                elif s == "MEDIUM": sev_counts["medium"] += 1
-                elif s == "LOW": sev_counts["low"] += 1
-            analysis_jobs[job_id]["results"] = {
-                "total_issues": len(all_issues),
-                "critical": sev_counts["critical"],
-                "high": sev_counts["high"],
-                "medium": sev_counts["medium"],
-                "low": sev_counts["low"],
-                "files_analyzed": total_files,
-                "languages": lang_stats,
-                "by_agent": {k: len(v) for k, v in agent_lists.items()},
-                "issues": [],          # full issues come at the end
-                "suggestions": [],
-            }
+async def _start_analysis(
+    job_id: str,
+    target_path: str,
+    groq_api_key: str,
+    background_tasks: BackgroundTasks,
+):
+    """Start analysis task and DB sync coroutine."""
+    background_tasks.add_task(run_analysis_task, job_id, target_path, groq_api_key)
+    asyncio.create_task(_persist_job_progress(job_id))
 
-        # ── PHASE: Analysis (agent-by-agent, sequential) ──
-        # Each agent scans ALL files before the next agent starts.
-        # This gives clear per-agent progress in the pipeline UI.
-
-        agents_config = [
-            ("security",    "Security Scan",      security_agent,  security_issues),
-            ("quality",     "Quality Check",      quality_agent,   quality_issues),
-            ("performance", "Performance Audit",  perf_agent,      perf_issues),
-            ("coverage",    "Coverage Check",     coverage_agent,  coverage_issues),
-        ]
-
-        # Progress: 20% (setup done) → 85% (analysis) = 65% for 4 agents = ~16% each
-        agent_progress_share = 65 / len(agents_config)
-
-        for agent_idx, (step_id, step_label, agent, issue_list) in enumerate(agents_config):
-            agent_base_progress = 20 + int(agent_idx * agent_progress_share)
-
-            update_step(job_id, step_id, status="running", detail=f"0/{total_files} files")
-            analysis_jobs[job_id]["current_step"] = f"Running {step_label}"
-
-            for idx, file_path in enumerate(source_files):
-                file_name = Path(file_path).name
-                file_progress = agent_base_progress + int(((idx + 1) / total_files) * agent_progress_share)
-
-                analysis_jobs[job_id]["workflow"]["files_done"] = idx + 1
-                analysis_jobs[job_id]["workflow"]["current_file"] = file_name
-                analysis_jobs[job_id]["progress"] = file_progress
-                analysis_jobs[job_id]["current_step"] = f"{step_label}: {file_name} ({idx+1}/{total_files})"
-
-                try:
-                    r = agent.analyze(file_path, context_dict)
-                    if r and r.get("issues"):
-                        issue_list.extend(r["issues"])
-                        all_issues.extend(r["issues"])
-                        print(f"  ✓ {step_label}: {len(r['issues'])} issues in {file_name}")
-                    else:
-                        print(f"  ✓ {step_label}: 0 issues in {file_name}")
-                    update_step(job_id, step_id,
-                                detail=f"{idx+1}/{total_files} files · {len(issue_list)} issues",
-                                issues=len(issue_list))
-                except Exception as e:
-                    print(f"⚠️  {step_label} failed for {file_name}: {e}")
-
-            # Mark this agent as completed
-            update_step(job_id, step_id, status="completed",
-                        detail=f"{len(issue_list)} issues found",
-                        issues=len(issue_list))
-            print(f"  ✅ {step_label} complete: {len(issue_list)} issues")
-
-            # Push partial results so frontend agent-cards update live
-            _update_partial_results()
-
-            # Reset file counter for next agent (keep final count on last agent)
-            if agent_idx < len(agents_config) - 1:
-                analysis_jobs[job_id]["workflow"]["files_done"] = 0
-                analysis_jobs[job_id]["workflow"]["current_file"] = ""
-            else:
-                analysis_jobs[job_id]["workflow"]["current_file"] = ""
-
-        print(f"\n📊 Total issues found: {len(all_issues)}")
-
-        # ── STEP: Aggregate ──
-        update_step(job_id, "aggregate", status="running", detail="Combining results…")
-        analysis_jobs[job_id]["progress"] = 90
-        update_step(job_id, "aggregate", status="completed",
-                    detail=f"{len(all_issues)} total issues across {total_files} files",
-                    issues=len(all_issues))
-
-        # ── STEP: Generate Report ──
-        update_step(job_id, "generate", status="running", detail="Building report…")
-        analysis_jobs[job_id]["progress"] = 95
-        analysis_jobs[job_id]["current_step"] = "Generating report"
-
-        report_gen = ReportGenerator(target_path)
-        report_gen.add_file_results(target_path, all_issues)
-        report_path = Path("reports") / f"{job_id}_report.json"
-        report_path.parent.mkdir(exist_ok=True)
-        report_data = report_gen.generate_json_report()
-        report_data.setdefault("summary", {})["files_analyzed"] = total_files
-        report_data["summary"]["languages"] = lang_stats
-        with open(report_path, "w", encoding="utf-8") as f:
-            json.dump(report_data, f, indent=2)
-
-        update_step(job_id, "generate", status="completed", detail="Report saved")
-
-        # ── DONE ──
-        analysis_jobs[job_id]["status"] = "completed"
-        analysis_jobs[job_id]["progress"] = 100
-        analysis_jobs[job_id]["current_step"] = "Analysis complete"
-        analysis_jobs[job_id]["workflow"]["current_file"] = ""
-        summary = report_data.get("summary", {})
-        analysis_jobs[job_id]["results"] = {
-            "total_issues": summary.get("total_issues", len(all_issues)),
-            "critical": summary.get("critical", 0),
-            "high": summary.get("high", 0),
-            "medium": summary.get("medium", 0),
-            "low": summary.get("low", 0),
-            "files_analyzed": total_files,
-            "languages": lang_stats,
-            "by_agent": summary.get("by_agent", {
-                "security": len(security_issues),
-                "quality": len(quality_issues),
-                "performance": len(perf_issues),
-                "coverage": len(coverage_issues),
-            }),
-            "llm_enhanced_issues": summary.get("llm_enhanced_issues", 0),
-            "report_path": str(report_path),
-            "issues": report_data.get("issues", []),
-            "suggestions": report_data.get("suggestions", []),
-        }
-
-    except Exception as e:
-        analysis_jobs[job_id]["status"] = "failed"
-        analysis_jobs[job_id]["error"] = str(e)
-        analysis_jobs[job_id]["progress"] = 0
-        import traceback
-        traceback.print_exc()
 
 # API Routes
 @app.get("/")
@@ -396,31 +309,40 @@ async def root():
     }
 
 @app.post("/api/analyze/github", response_model=AnalysisResponse)
-async def analyze_github_repo(request: GitHubAnalysisRequest, background_tasks: BackgroundTasks):
+async def analyze_github_repo(
+    request: GitHubAnalysisRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+):
     """Analyze a GitHub repository"""
     try:
-        print(f"📥 Received analysis request for: {request.repo_url}")
-        
+        print(f"  Received analysis request for: {request.repo_url}")
+
+        if len(analysis_jobs) >= MAX_JOBS:
+            raise HTTPException(status_code=429, detail="Too many jobs. Try again later.")
+
         groq_api_key = get_groq_api_key(request.groq_api_key)
-        print(f"✅ API key validated")
-        
+        print(f"  API key validated")
+
         # Validate GitHub URL
         if not GitHubRepoAnalyzer.is_valid_github_url(str(request.repo_url)):
             raise HTTPException(status_code=400, detail="Invalid GitHub repository URL")
-        
-        print(f"✅ URL validated")
-        
+
+        print(f"  URL validated")
+
         # Clone repository
         analyzer = GitHubRepoAnalyzer()
         local_path = analyzer.clone_repo(str(request.repo_url))
-        
-        print(f"✅ Repository cloned to: {local_path}")
-        
-        # Create job with workflow tracking
+
+        print(f"  Repository cloned to: {local_path}")
+
+        # Create job
         job_id = str(uuid.uuid4())
         workflow = init_workflow(str(request.repo_url))
         update_wf_step_direct(workflow, "clone", status="completed", detail="Repository cloned")
-        analysis_jobs[job_id] = {
+
+        job_dict = {
             "job_id": job_id,
             "status": "queued",
             "progress": 0,
@@ -430,55 +352,84 @@ async def analyze_github_repo(request: GitHubAnalysisRequest, background_tasks: 
             "target_path": local_path,
             "workflow": workflow,
         }
-        
-        print(f"✅ Job created with ID: {job_id}")
-        print(f"📊 Current jobs in memory: {len(analysis_jobs)}")
-        
-        # Start background task
-        background_tasks.add_task(run_analysis_task, job_id, local_path, groq_api_key)
-        
-        print(f"✅ Background task started")
-        
+        analysis_jobs[job_id] = job_dict
+
+        # Persist to DB
+        user_id = current_user.id if current_user else None
+        await crud.create_job(
+            db,
+            job_id=job_id,
+            user_id=user_id,
+            repo_url=str(request.repo_url),
+            target_path=local_path,
+            workflow=workflow,
+        )
+
+        print(f"  Job created: {job_id} (user={user_id})")
+
+        await _start_analysis(job_id, local_path, groq_api_key, background_tasks)
+
         return AnalysisResponse(
             job_id=job_id,
             status="queued",
             message=f"Analysis started for {request.repo_url}"
         )
-        
+
     except HTTPException:
         raise
     except Exception as e:
-        print(f"❌ Error in analyze_github_repo: {str(e)}")
-        import traceback
-        traceback.print_exc()
+        print(f"  Error in analyze_github_repo: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/analyze/upload", response_model=AnalysisResponse)
 async def analyze_uploaded_files(
     background_tasks: BackgroundTasks,
     files: List[UploadFile] = File(...),
-    groq_api_key: Optional[str] = None
+    groq_api_key: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
 ):
     """Analyze uploaded files"""
     try:
+        if len(analysis_jobs) >= MAX_JOBS:
+            raise HTTPException(status_code=429, detail="Too many jobs. Try again later.")
+
+        if len(files) > MAX_FILES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Too many files (max {MAX_FILES}).",
+            )
+
         api_key = get_groq_api_key(groq_api_key)
-        
+
         # Create temporary directory
         temp_dir = tempfile.mkdtemp(prefix="codeguardian_")
-        
-        # Save uploaded files
+
+        # Save uploaded files with sanitization
         for file in files:
-            file_path = Path(temp_dir) / file.filename
+            safe_name = secure_filename(file.filename or "unnamed_file")
+            ext = Path(safe_name).suffix.lower()
+            if ext and ext not in ALLOWED_EXTENSIONS:
+                continue  # skip unsupported file types silently
+
+            content = await file.read()
+            if len(content) > MAX_UPLOAD_SIZE:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"File '{safe_name}' exceeds {MAX_UPLOAD_SIZE // (1024*1024)} MB limit.",
+                )
+
+            file_path = Path(temp_dir) / safe_name
             file_path.parent.mkdir(parents=True, exist_ok=True)
             with open(file_path, "wb") as f:
-                content = await file.read()
                 f.write(content)
-        
-        # Create job with workflow tracking
+
+        # Create job
         job_id = str(uuid.uuid4())
         workflow = init_workflow("upload")
         update_wf_step_direct(workflow, "clone", status="completed", detail="Files uploaded")
-        analysis_jobs[job_id] = {
+
+        job_dict = {
             "job_id": job_id,
             "status": "queued",
             "progress": 0,
@@ -487,127 +438,186 @@ async def analyze_uploaded_files(
             "target_path": temp_dir,
             "workflow": workflow,
         }
-        
-        # Start background task
-        background_tasks.add_task(run_analysis_task, job_id, temp_dir, api_key)
-        
+        analysis_jobs[job_id] = job_dict
+
+        # Persist to DB
+        user_id = current_user.id if current_user else None
+        await crud.create_job(
+            db,
+            job_id=job_id,
+            user_id=user_id,
+            repo_url=None,
+            target_path=temp_dir,
+            workflow=workflow,
+        )
+
+        await _start_analysis(job_id, temp_dir, api_key, background_tasks)
+
         return AnalysisResponse(
             job_id=job_id,
             status="queued",
             message=f"Analysis started for {len(files)} uploaded files"
         )
-        
+
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/jobs/{job_id}")
-async def get_job_status(job_id: str):
+async def get_job_status(
+    job_id: str,
+    db: AsyncSession = Depends(get_db),
+):
     """Get analysis job status including workflow tracking"""
-    if job_id not in analysis_jobs:
+    # Prefer live in-memory state for running jobs
+    if job_id in analysis_jobs:
+        job = analysis_jobs[job_id]
+        return {
+            "job_id": job["job_id"],
+            "status": job["status"],
+            "progress": job["progress"],
+            "current_step": job["current_step"],
+            "results": job.get("results"),
+            "error": job.get("error"),
+            "workflow": job.get("workflow"),
+        }
+
+    # Fall back to DB (e.g., after server restart)
+    db_job = await crud.get_job(db, job_id)
+    if not db_job:
         raise HTTPException(status_code=404, detail="Job not found")
-    
-    job = analysis_jobs[job_id]
-    return {
-        "job_id": job["job_id"],
-        "status": job["status"],
-        "progress": job["progress"],
-        "current_step": job["current_step"],
-        "results": job.get("results"),
-        "error": job.get("error"),
-        "workflow": job.get("workflow"),
-    }
+    return db_job.to_dict()
 
 @app.get("/api/jobs")
-async def list_jobs():
-    """List all analysis jobs"""
-    return {
-        "jobs": list(analysis_jobs.values())
-    }
+async def list_jobs(
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+):
+    """List jobs scoped to the current user. Anonymous users get an empty list."""
+    if not current_user:
+        return {"jobs": []}
+
+    db_jobs = await crud.get_jobs_for_user(db, current_user.id)
+    # Merge with live in-memory state for running jobs
+    result = []
+    for db_job in db_jobs:
+        live = analysis_jobs.get(db_job.id)
+        if live:
+            result.append({
+                "job_id": live["job_id"],
+                "status": live["status"],
+                "progress": live["progress"],
+                "current_step": live["current_step"],
+                "results": live.get("results"),
+                "error": live.get("error"),
+                "workflow": live.get("workflow"),
+                "repo_url": live.get("repo_url") or db_job.repo_url,
+                "created_at": live.get("created_at") or (
+                    db_job.created_at.isoformat() if db_job.created_at else None
+                ),
+            })
+        else:
+            result.append(db_job.to_dict())
+    return {"jobs": result}
 
 @app.get("/api/report/{job_id}")
-async def get_report(job_id: str):
+async def get_report(
+    job_id: str,
+    db: AsyncSession = Depends(get_db),
+):
     """Get analysis report"""
-    if job_id not in analysis_jobs:
-        raise HTTPException(status_code=404, detail="Job not found")
-    
-    job = analysis_jobs[job_id]
-    if job["status"] != "completed":
-        raise HTTPException(status_code=400, detail="Analysis not completed yet")
-    
+    # Check in-memory first, then DB
+    if job_id in analysis_jobs:
+        job = analysis_jobs[job_id]
+        if job["status"] != "completed":
+            raise HTTPException(status_code=400, detail="Analysis not completed yet")
+    else:
+        db_job = await crud.get_job(db, job_id)
+        if not db_job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        if db_job.status != "completed":
+            raise HTTPException(status_code=400, detail="Analysis not completed yet")
+        job = db_job.to_dict()
+
     report_path = Path("reports") / f"{job_id}_report.json"
     if not report_path.exists():
         raise HTTPException(status_code=404, detail="Report not found")
-    
+
     with open(report_path, "r") as f:
         report_data = json.load(f)
 
-    if job.get("results"):
+    results = job.get("results") if isinstance(job, dict) else None
+    if results:
         merged = dict(report_data)
-        merged.update(job["results"])
-        merged["issues"] = job["results"].get("issues", report_data.get("issues", []))
-        merged["suggestions"] = job["results"].get("suggestions", report_data.get("suggestions", []))
+        merged.update(results)
+        merged["issues"] = results.get("issues", report_data.get("issues", []))
+        merged["suggestions"] = results.get("suggestions", report_data.get("suggestions", []))
         return merged
 
     return report_data
 
 @app.delete("/api/jobs/{job_id}")
-async def delete_job(job_id: str):
+async def delete_job(
+    job_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+):
     """Delete an analysis job"""
+    # Verify job exists (either in-memory or DB)
     if job_id not in analysis_jobs:
-        raise HTTPException(status_code=404, detail="Job not found")
-    
-    # Delete report if exists
-    report_path = Path("reports") / f"{job_id}_report.json"
-    if report_path.exists():
-        report_path.unlink()
-    
-    # Delete PDF if exists
-    pdf_path = Path("reports") / f"{job_id}_report.pdf"
-    if pdf_path.exists():
-        pdf_path.unlink()
-    
-    # Remove from memory
-    del analysis_jobs[job_id]
-    
+        db_job = await crud.get_job(db, job_id)
+        if not db_job:
+            raise HTTPException(status_code=404, detail="Job not found")
+
+    # Delete report files
+    for suffix in ("_report.json", "_report.pdf"):
+        path = Path("reports") / f"{job_id}{suffix}"
+        if path.exists():
+            path.unlink()
+
+    # Remove from memory and DB
+    analysis_jobs.pop(job_id, None)
+    await crud.delete_job(db, job_id)
+
     return {"message": "Job deleted successfully"}
 
 @app.get("/api/report/{job_id}/pdf")
-async def download_pdf_report(job_id: str):
+async def download_pdf_report(
+    job_id: str,
+    db: AsyncSession = Depends(get_db),
+):
     """Download PDF report for a completed analysis"""
-    if job_id not in analysis_jobs:
-        raise HTTPException(status_code=404, detail="Job not found")
-    
-    job = analysis_jobs[job_id]
-    if job["status"] != "completed":
-        raise HTTPException(status_code=400, detail="Analysis not completed yet")
-    
+    if job_id in analysis_jobs:
+        job = analysis_jobs[job_id]
+        if job["status"] != "completed":
+            raise HTTPException(status_code=400, detail="Analysis not completed yet")
+    else:
+        db_job = await crud.get_job(db, job_id)
+        if not db_job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        if db_job.status != "completed":
+            raise HTTPException(status_code=400, detail="Analysis not completed yet")
+
     # Check if JSON report exists
     json_report_path = Path("reports") / f"{job_id}_report.json"
     if not json_report_path.exists():
         raise HTTPException(status_code=404, detail="Report not found")
-    
+
     # Generate PDF (or use existing)
     pdf_path = Path("reports") / f"{job_id}_report.pdf"
-    
+
     if not pdf_path.exists():
         try:
-            print(f"📄 Generating PDF report for job {job_id}...")
-            
-            # Load JSON report
+            print(f"  Generating PDF report for job {job_id}...")
             with open(json_report_path, "r") as f:
                 report_data = json.load(f)
-            
-            # Generate PDF
             generate_pdf_report(report_data, str(pdf_path))
-            
-            print(f"✅ PDF report generated: {pdf_path}")
+            print(f"  PDF report generated: {pdf_path}")
         except Exception as e:
-            print(f"❌ PDF generation failed: {e}")
-            import traceback
-            traceback.print_exc()
+            print(f"  PDF generation failed: {e}")
             raise HTTPException(status_code=500, detail=f"PDF generation failed: {str(e)}")
-    
-    # Return PDF file
+
     return FileResponse(
         path=str(pdf_path),
         media_type="application/pdf",
@@ -617,15 +627,126 @@ async def download_pdf_report(job_id: str):
         }
     )
 
+@app.get("/api/report/{job_id}/sarif")
+async def download_sarif_report(
+    job_id: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """Download SARIF 2.1.0 report for a completed analysis."""
+    if job_id in analysis_jobs:
+        job = analysis_jobs[job_id]
+        if job["status"] != "completed":
+            raise HTTPException(status_code=400, detail="Analysis not completed yet")
+    else:
+        db_job = await crud.get_job(db, job_id)
+        if not db_job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        if db_job.status != "completed":
+            raise HTTPException(status_code=400, detail="Analysis not completed yet")
+
+    report_path = Path("reports") / f"{job_id}_report.json"
+    if not report_path.exists():
+        raise HTTPException(status_code=404, detail="Report not found")
+
+    with open(report_path, "r") as f:
+        report_data = json.load(f)
+
+    issues = report_data.get("issues", [])
+    sarif = generate_sarif(issues)
+    return JSONResponse(content=sarif)
+
+
+# ── Watchlist endpoints ────────────────────────────────────────────────────────
+
+@app.post("/api/watchlist")
+async def add_to_watchlist(
+    body: WatchlistAdd,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_user),
+):
+    """Add a repository to the user's watchlist."""
+    repo = await crud.create_watched_repo(
+        db,
+        user_id=current_user.id,
+        repo_url=str(body.repo_url),
+        frequency=body.frequency,
+    )
+    await db.commit()
+    return repo.to_dict()
+
+
+@app.get("/api/watchlist")
+async def list_watchlist(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_user),
+):
+    """List the current user's watched repositories."""
+    repos = await crud.get_watched_repos_for_user(db, current_user.id)
+    return {"repos": [r.to_dict() for r in repos]}
+
+
+@app.delete("/api/watchlist/{repo_id}")
+async def remove_from_watchlist(
+    repo_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_user),
+):
+    """Remove a repo from the watchlist."""
+    repo = await crud.get_watched_repo(db, repo_id)
+    if not repo:
+        raise HTTPException(status_code=404, detail="Watched repo not found")
+    if repo.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not your repo")
+    await crud.delete_watched_repo(db, repo_id)
+    await db.commit()
+    return {"message": "Removed from watchlist"}
+
+
+@app.patch("/api/watchlist/{repo_id}")
+async def update_watchlist_entry(
+    repo_id: str,
+    body: WatchlistUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_user),
+):
+    """Update frequency or active status of a watched repo."""
+    repo = await crud.get_watched_repo(db, repo_id)
+    if not repo:
+        raise HTTPException(status_code=404, detail="Watched repo not found")
+    if repo.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not your repo")
+    updates = {k: v for k, v in body.model_dump().items() if v is not None}
+    if updates:
+        await crud.update_watched_repo(db, repo_id, **updates)
+        await db.commit()
+    updated = await crud.get_watched_repo(db, repo_id)
+    return updated.to_dict()
+
+
+@app.get("/api/watchlist/{repo_id}/trend")
+async def get_watchlist_trend(
+    repo_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_user),
+):
+    """Return trend data for a watched repo (list of {date, total_issues})."""
+    repo = await crud.get_watched_repo(db, repo_id)
+    if not repo:
+        raise HTTPException(status_code=404, detail="Watched repo not found")
+    if repo.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not your repo")
+    trend = await crud.get_watchlist_trend(db, current_user.id, repo.repo_url)
+    return {"trend": trend}
+
+
 # Serve React frontend in production
 if os.path.exists("frontend/dist"):
     app.mount("/", StaticFiles(directory="frontend/dist", html=True), name="frontend")
 
 if __name__ == "__main__":
-    print("🚀 Starting CodeGuardian FastAPI Server...")
-    print("📚 API Documentation: http://localhost:8000/docs")
-    print("🔍 Interactive API: http://localhost:8000/redoc")
-    
+    print("Starting CodeGuardian FastAPI Server...")
+    print("API Documentation: http://localhost:8000/docs")
+
     uvicorn.run(
         "app:app",
         host="0.0.0.0",

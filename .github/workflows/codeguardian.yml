@@ -1,135 +1,78 @@
-# CodeGuardian GitHub Actions Workflow
-# Automatically analyze code on every push and pull request
-#
-# STATUS: SUSPENDED - Workflow is currently disabled
-# To re-enable, remove the 'if: false' condition from the job below
-# and uncomment the original triggers
-#
-# Setup Instructions:
-# 1. Copy this file to your repository: .github/workflows/codeguardian.yml
-# 2. Add GROQ_API_KEY to repository secrets:
-#    - Go to Settings > Secrets and variables > Actions
-#    - Click "New repository secret"
-#    - Name: GROQ_API_KEY
-#    - Value: Your Groq API key from https://console.groq.com/keys
-# 3. Push to repository - analysis will run automatically!
-
-name: CodeGuardian Analysis (SUSPENDED)
+name: CodeGuardian Analysis
 
 on:
-  # ALL TRIGGERS SUSPENDED - only manual trigger kept for testing
-  # push:
-  #   branches:
-  #     - main
-  #     - master
-  #     - develop
-  
-  # pull_request:
-  #   branches:
-  #     - main
-  #     - master
-  #     - develop
-  
-  # Allow manual trigger only
   workflow_dispatch:
+    inputs:
+      repo_url:
+        description: 'Repository URL to analyze (leave blank to analyze this repo)'
+        required: false
+  pull_request:
+    types: [opened, synchronize]
 
 jobs:
   analyze:
-    name: Code Analysis
     runs-on: ubuntu-latest
-    
+
     steps:
-      - name: 📥 Checkout repository
-        uses: actions/checkout@v4
-      
-      - name: 🐍 Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-      
-      - name: 📦 Install CodeGuardian Dependencies
+      - name: Trigger CodeGuardian Analysis
         run: |
-          pip install -r requirements.txt
-      
-      - name: 🔍 Run CodeGuardian Analysis
-        env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-        run: |
-          # Create .env file with API key
-          echo "GROQ_API_KEY=$GROQ_API_KEY" > .env
-          echo "LLM_MODEL=llama-3.3-70b-versatile" >> .env
-          echo "USE_LLM=true" >> .env
-          
-          # Run analysis on repository
-          python main.py --repo ${{ github.server_url }}/${{ github.repository }} \
-            --max-files 100
-      
-      - name: 📊 Upload Analysis Report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: codeguardian-report
-          path: reports/*.json
-          retention-days: 30
-      
-      - name: 💬 Comment on PR (if applicable)
-        if: github.event_name == 'pull_request'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('fs');
-            const reportPath = 'reports/';
-            
-            // Find the JSON report
-            const files = fs.readdirSync(reportPath);
-            const jsonFile = files.find(f => f.endsWith('.json'));
-            
-            if (!jsonFile) {
-              console.log('No report found');
-              return;
-            }
-            
-            const report = JSON.parse(fs.readFileSync(reportPath + jsonFile, 'utf8'));
-            const stats = report.statistics;
-            
-            // Create comment body
-            const body = `## 🔍 CodeGuardian Analysis Report
-            
-            **Total Issues:** ${stats.total_issues || 0}
-            
-            ### By Severity
-            ${stats.severity_critical ? `🔴 **CRITICAL:** ${stats.severity_critical}` : ''}
-            ${stats.severity_high ? `🟡 **HIGH:** ${stats.severity_high}` : ''}
-            ${stats.severity_medium ? `🔵 **MEDIUM:** ${stats.severity_medium}` : ''}
-            ${stats.severity_low ? `🟢 **LOW:** ${stats.severity_low}` : ''}
-            
-            ### By Category
-            - 🔒 Security: ${stats.category_security || 0}
-            - ✨ Quality: ${stats.category_code_quality || 0}
-            - ⚡ Performance: ${stats.category_performance || 0}
-            - 🧪 Testing: ${stats.category_testing || 0}
-            
-            📎 Full report available in artifacts
-            `;
-            
-            // Post comment
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: body
-            });
-      
-      - name: ❌ Fail if critical issues found
-        run: |
-          # Check if critical issues exist in report
-          if grep -q '"severity_critical"' codeguardian/reports/*.json; then
-            echo "::error::Critical security issues found! Review the analysis report."
+          REPO_URL="${{ github.event.inputs.repo_url || format('{0}/{1}', github.server_url, github.repository) }}"
+          echo "Analyzing: $REPO_URL"
+          RESPONSE=$(curl -sf -X POST "${{ secrets.CODEGUARDIAN_URL }}/api/analyze/github" \
+            -H "X-Api-Key: ${{ secrets.CODEGUARDIAN_API_KEY }}" \
+            -H "Content-Type: application/json" \
+            -d "{\"repo_url\":\"$REPO_URL\"}")
+          JOB_ID=$(echo "$RESPONSE" | jq -r '.job_id')
+          if [ -z "$JOB_ID" ] || [ "$JOB_ID" = "null" ]; then
+            echo "::error::Failed to start analysis: $RESPONSE"
             exit 1
           fi
+          echo "JOB_ID=$JOB_ID" >> $GITHUB_ENV
+          echo "Analysis job started: $JOB_ID"
 
-# Optional: Schedule regular scans
-# on:
-#   schedule:
-#     - cron: '0 0 * * 0'  # Run every Sunday at midnight
+      - name: Poll for completion
+        run: |
+          echo "Waiting for job $JOB_ID to complete..."
+          for i in $(seq 1 60); do
+            RESP=$(curl -sf "${{ secrets.CODEGUARDIAN_URL }}/api/jobs/$JOB_ID" || echo '{"status":"error"}')
+            STATUS=$(echo "$RESP" | jq -r '.status')
+            PROGRESS=$(echo "$RESP" | jq -r '.progress // 0')
+            echo "  Attempt $i: status=$STATUS progress=$PROGRESS%"
+            if [ "$STATUS" = "completed" ] || [ "$STATUS" = "failed" ]; then
+              echo "FINAL_STATUS=$STATUS" >> $GITHUB_ENV
+              break
+            fi
+            sleep 10
+          done
+
+      - name: Check results
+        run: |
+          if [ "$FINAL_STATUS" = "failed" ]; then
+            echo "::error::CodeGuardian analysis failed"
+            exit 1
+          fi
+          RESULTS=$(curl -sf "${{ secrets.CODEGUARDIAN_URL }}/api/report/$JOB_ID" || echo '{}')
+          CRITICAL=$(echo "$RESULTS" | jq '.critical // 0')
+          HIGH=$(echo "$RESULTS" | jq '.high // 0')
+          MEDIUM=$(echo "$RESULTS" | jq '.medium // 0')
+          TOTAL=$(echo "$RESULTS" | jq '.total_issues // 0')
+          GRADE=$(echo "$RESULTS" | jq -r '.review.grade // "?"')
+          SCORE=$(echo "$RESULTS" | jq -r '.review.health_score // "?"')
+
+          echo "## CodeGuardian Report" >> $GITHUB_STEP_SUMMARY
+          echo "| Metric | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|--------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Health Score | $SCORE/100 (Grade: $GRADE) |" >> $GITHUB_STEP_SUMMARY
+          echo "| Total Issues | $TOTAL |" >> $GITHUB_STEP_SUMMARY
+          echo "| Critical | $CRITICAL |" >> $GITHUB_STEP_SUMMARY
+          echo "| High | $HIGH |" >> $GITHUB_STEP_SUMMARY
+          echo "| Medium | $MEDIUM |" >> $GITHUB_STEP_SUMMARY
+
+          if [ "$CRITICAL" -gt 0 ]; then
+            echo "::error::CodeGuardian found $CRITICAL critical issue(s). Review required."
+            exit 1
+          fi
+          if [ "$HIGH" -gt 0 ]; then
+            echo "::warning::CodeGuardian found $HIGH high severity issue(s)."
+          fi
+          echo "CodeGuardian analysis complete. Grade: $GRADE, Score: $SCORE/100"

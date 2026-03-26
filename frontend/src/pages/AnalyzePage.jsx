@@ -1,10 +1,12 @@
 import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Github, Upload, Play, AlertCircle, Key, Sparkles, Globe, FolderGit2 } from 'lucide-react'
+import { useNavigate, Link } from 'react-router-dom'
+import { Github, Upload, Play, AlertCircle, Key, Sparkles, Globe, FolderGit2, Info } from 'lucide-react'
 import axios from 'axios'
+import { useAuth } from '../contexts/AuthContext'
 
 function AnalyzePage() {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const [activeTab, setActiveTab] = useState('github')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -66,6 +68,17 @@ function AnalyzePage() {
         <h1>Start Code Analysis</h1>
         <p>Choose how you want to analyze your code</p>
       </div>
+
+      {!user && (
+        <div className="alert alert-info" style={{ marginBottom: '1.5rem' }}>
+          <Info size={18} style={{ flexShrink: 0 }} />
+          <span>
+            <strong>Running anonymously.</strong> Results are accessible by URL but won't appear in your history.{' '}
+            <Link to="/login" style={{ color: 'var(--info)', textDecoration: 'underline' }}>Sign in</Link> or{' '}
+            <Link to="/register" style={{ color: 'var(--info)', textDecoration: 'underline' }}>create an account</Link> to save history.
+          </span>
+        </div>
+      )}
 
       <div className="card">
         <div className="tabs">

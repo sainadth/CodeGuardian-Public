@@ -1,29 +1,41 @@
 import React, { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Clock, CheckCircle, XCircle, Trash2, Eye, Search, FolderGit2, Loader } from 'lucide-react'
+import { useNavigate, Link } from 'react-router-dom'
+import { Clock, CheckCircle, XCircle, Loader, Trash2, Eye, LogIn, UserPlus } from 'lucide-react'
 import axios from 'axios'
+import { useAuth } from '../contexts/AuthContext'
 
 function JobsPage() {
   const navigate = useNavigate()
+  const { user, loading: authLoading } = useAuth()
   const [jobs, setJobs] = useState([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
+    if (authLoading) return
+    if (!user) {
+      setLoading(false)
+      return
+    }
+
+    let mounted = true
+
+    const fetchJobs = async () => {
+      try {
+        const response = await axios.get('/api/jobs')
+        if (mounted) {
+          setJobs(response.data.jobs)
+          setLoading(false)
+        }
+      } catch (err) {
+        console.error('Failed to fetch jobs:', err)
+        if (mounted) setLoading(false)
+      }
+    }
+
     fetchJobs()
     const interval = setInterval(fetchJobs, 3000)
-    return () => clearInterval(interval)
-  }, [])
-
-  const fetchJobs = async () => {
-    try {
-      const response = await axios.get('/api/jobs')
-      setJobs(response.data.jobs)
-      setLoading(false)
-    } catch (err) {
-      console.error('Failed to fetch jobs:', err)
-      setLoading(false)
-    }
-  }
+    return () => { mounted = false; clearInterval(interval) }
+  }, [user, authLoading])
 
   const handleDelete = async (jobId) => {
     if (!confirm('Are you sure you want to delete this job?')) return
@@ -42,8 +54,10 @@ function JobsPage() {
         return <CheckCircle size={20} className="status-icon success" />
       case 'failed':
         return <XCircle size={20} className="status-icon error" />
+      case 'running':
+        return <Loader size={20} className="status-icon running" />
       default:
-        return <Clock size={20} className="status-icon running" />
+        return <Clock size={20} className="status-icon pending" />
     }
   }
 
@@ -55,12 +69,42 @@ function JobsPage() {
     }
   }
 
-  if (loading) {
+  if (authLoading || loading) {
     return (
       <div className="jobs-page">
         <div className="card text-center">
           <div className="spinner"></div>
           <p>Loading jobs...</p>
+        </div>
+      </div>
+    )
+  }
+
+  // Anonymous user — prompt to sign in
+  if (!user) {
+    return (
+      <div className="jobs-page">
+        <div className="page-header">
+          <h1>Analysis Jobs</h1>
+          <p>View and manage your analysis history</p>
+        </div>
+        <div className="card anon-prompt">
+          <div className="anon-prompt-icon">🔒</div>
+          <h2>Sign in to see your jobs</h2>
+          <p>
+            Create an account to save your analysis history and access it from anywhere.
+            You can still run analyses anonymously — results are accessible by URL.
+          </p>
+          <div className="anon-prompt-actions">
+            <Link to="/login" className="btn btn-primary">
+              <LogIn size={18} />
+              Sign In
+            </Link>
+            <Link to="/register" className="btn btn-secondary">
+              <UserPlus size={18} />
+              Create Account
+            </Link>
+          </div>
         </div>
       </div>
     )
@@ -130,7 +174,7 @@ function JobsPage() {
 
               <div className="job-actions">
                 {job.status === 'completed' && (
-                  <button 
+                  <button
                     className="btn btn-primary"
                     onClick={() => navigate(`/results/${job.job_id}`)}
                   >
@@ -138,7 +182,7 @@ function JobsPage() {
                     View Results
                   </button>
                 )}
-                <button 
+                <button
                   className="btn btn-danger"
                   onClick={() => handleDelete(job.job_id)}
                 >
@@ -155,4 +199,3 @@ function JobsPage() {
 }
 
 export default JobsPage
-

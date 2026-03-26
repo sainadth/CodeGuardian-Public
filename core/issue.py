@@ -57,6 +57,13 @@ class Issue:
     final_priority: Optional[int] = None
     orchestrator_notes: Optional[str] = None
     debate_summary: Optional[str] = None
+
+    # TIER 4: Verification (Optional)
+    # verification_status: "confirmed" | "likely" | "uncertain" | "false_positive"
+    verification_status: Optional[str] = None
+    verification_confidence: Optional[float] = None   # 0.0 – 1.0
+    verification_reason: Optional[str] = None
+    verification_evidence: Optional[List[str]] = field(default_factory=list)
     
     @property
     def title(self) -> str:
@@ -103,6 +110,12 @@ class Issue:
             'metadata': self.metadata,
             'final_priority': self.final_priority,
             'orchestrator_notes': self.orchestrator_notes,
+            'debate_summary': self.debate_summary,
+            # Tier 4 — verification
+            'verification_status': self.verification_status,
+            'verification_confidence': self.verification_confidence,
+            'verification_reason': self.verification_reason,
+            'verification_evidence': self.verification_evidence,
         }
     
     def get_severity_score(self) -> int:

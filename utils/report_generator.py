@@ -10,6 +10,10 @@ from datetime import datetime
 from collections import defaultdict
 
 
+MAX_CRITICAL_DISPLAY = 10
+MAX_SUGGESTIONS = 15
+
+
 class ReportGenerator:
     """Generate comprehensive analysis reports"""
     
@@ -112,7 +116,7 @@ class ReportGenerator:
         if critical_issues:
             lines.append(f"⚠️  CRITICAL ISSUES ({len(critical_issues)})")
             lines.append("-" * 80)
-            for idx, issue in enumerate(critical_issues[:10], 1):  # Top 10
+            for idx, issue in enumerate(critical_issues[:MAX_CRITICAL_DISPLAY], 1):
                 rel_path = Path(issue.file_path).relative_to(self.repo_path)
                 lines.append(f"{idx}. [{issue.type}] {rel_path}:{issue.line_number}")
                 lines.append(f"   {issue.tool_message[:100]}...")
@@ -303,7 +307,7 @@ class ReportGenerator:
                 'space_complexity': issue.get('space_complexity', ''),
             })
 
-            if len(suggestions) >= 15:
+            if len(suggestions) >= MAX_SUGGESTIONS:
                 break
 
         if not suggestions:

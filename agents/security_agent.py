@@ -10,8 +10,6 @@ from agents.base_agent import BaseAgent
 from analyzers.bandit_analyzer import BanditAnalyzer
 from analyzers.builtin_analyzer import BuiltinAnalyzer
 from core.issue import Issue
-from llm.groq_client import GroqClient
-from utils.language_detector import LanguageDetector
 
 
 class SecurityAgent(BaseAgent):
@@ -24,8 +22,10 @@ class SecurityAgent(BaseAgent):
       Others  -> Semgrep (if available) + Builtin patterns
     """
 
-    def __init__(self, groq_api_key: Optional[str] = None, use_llm: bool = True, llm_client: Optional[GroqClient] = None):
-        super().__init__("SecurityAgent")
+    def __init__(self, groq_api_key: Optional[str] = None, use_llm: bool = True,
+                 llm_client=None):
+        super().__init__("SecurityAgent", groq_api_key=groq_api_key,
+                         llm_client=llm_client, use_llm=use_llm)
 
         # Tier 1 - Static tools
         self.bandit = BanditAnalyzer()
@@ -40,26 +40,15 @@ class SecurityAgent(BaseAgent):
             self.semgrep = None
             self.has_semgrep = False
 
-        # Tier 2 - LLM
-        self.use_llm = use_llm
-        self.llm = llm_client
-        if self.use_llm and self.llm is None:
-            try:
-                self.llm = GroqClient(api_key=groq_api_key) if groq_api_key else GroqClient()
-            except Exception:
-                self.use_llm = False
-
-    def analyze(self, file_path: str, context: Dict[str, Any] = None) -> Dict[str, Any]:
+    def analyze(self, file_path: str, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Analyze file for security vulnerabilities (all languages)."""
         context = context or {}
 
-        if not LanguageDetector.is_supported(file_path):
+        lang_info = self._detect_language(file_path)
+        if lang_info is None:
             return self._empty("Unsupported file type")
 
-        lang_id = LanguageDetector.detect(file_path)
-        lang_info = LanguageDetector.get_language_info(file_path)
-        lang_name = lang_info["name"] if lang_info else lang_id
-        ext = Path(file_path).suffix.lower()
+        lang_id, lang_name, ext = lang_info
         tools_used = []
         raw_results: List[dict] = []
 
@@ -98,22 +87,18 @@ class SecurityAgent(BaseAgent):
                 "files_scanned": 1,
                 "vulnerabilities_by_severity": self._count_by_severity(issues),
             },
-            "llm_enhanced": self.use_llm and self.llm is not None,
+            "llm_enhanced": self.use_llm and self.llm_client is not None,
         }
 
-    def _convert_to_issues(self, raw_list, file_path, context):
+    def _convert_to_issues(self, raw_list: List[dict], file_path: str,
+                           context: Dict[str, Any]) -> List[Issue]:
+        deduped = self._dedup_raw_issues(raw_list)
         issues = []
-        seen = set()
-        for raw in raw_list:
-            if "error" in raw:
-                continue
+
+        for raw in deduped:
             line = raw.get("line_number") or raw.get("line", 0)
             msg = raw.get("message", "Security issue detected")
             itype = raw.get("type", "security_issue")
-            dedup_key = (itype, line, msg[:60])
-            if dedup_key in seen:
-                continue
-            seen.add(dedup_key)
 
             code = raw.get("code", raw.get("code_snippet", ""))
             if not code:
@@ -132,7 +117,7 @@ class SecurityAgent(BaseAgent):
                 cwe_id=raw.get("cwe_id"),
                 rule_id=raw.get("rule_id") or raw.get("type"),
             )
-            if self.use_llm and self.llm and issue.severity in ("CRITICAL", "HIGH"):
+            if self.use_llm and self.llm_client and issue.severity in ("CRITICAL", "HIGH"):
                 try:
                     issue.explanation = self._generate_explanation(issue)
                     issue.fix_suggestion = self._suggest_fix(issue)
@@ -142,17 +127,7 @@ class SecurityAgent(BaseAgent):
             issues.append(issue)
         return issues
 
-    def _empty(self, reason):
-        return {"agent": self.name, "issues": [], "issue_count": 0,
-                "metrics": {"tool": "None", "reason": reason}, "llm_enhanced": False}
-
-    def _count_by_severity(self, issues: List[Issue]) -> Dict[str, int]:
-        counts = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
-        for i in issues:
-            s = i.severity.upper()
-            if s in counts:
-                counts[s] += 1
-        return counts
+    # --- SecurityAgent-specific LLM methods (custom prompting) ---
 
     def _generate_explanation(self, issue: Issue) -> str:
         prompt = f"""Explain this security issue concisely:
@@ -160,14 +135,14 @@ Type: {issue.type}  Severity: {issue.severity}  CWE: {issue.cwe_id or "N/A"}
 Code: {issue.code_snippet}
 Message: {issue.tool_message}
 Provide: 1) What is wrong  2) Why dangerous  3) How to fix. Under 120 words."""
-        return self.llm.generate(prompt, max_tokens=300)
+        return self.llm_client.generate(prompt, max_tokens=300)
 
     def _suggest_fix(self, issue: Issue) -> str:
         prompt = f"""Provide a secure code fix for:
 {issue.code_snippet}
 Issue: {issue.tool_message}
 Provide ONLY the fixed code snippet:"""
-        resp = self.llm.generate(prompt, max_tokens=200)
+        resp = self.llm_client.generate(prompt, max_tokens=200)
         if "```" in resp:
             parts = resp.split("```")
             if len(parts) >= 2:
@@ -186,10 +161,11 @@ Provide ONLY the fixed code snippet:"""
 Issue: {issue.type}  Severity: {issue.severity}
 Project: {project_type}  Data: {data_sensitivity}
 Answer: UPGRADE, DOWNGRADE, or KEEP. One word then one sentence."""
-        resp = self.llm.generate(prompt, max_tokens=100)
-        return self._parse_severity_adjustment(resp, issue.severity)
+        resp = self.llm_client.generate(prompt, max_tokens=100)
+        return self._parse_severity_adjustment(resp, str(issue.severity))
 
-    def _parse_severity_adjustment(self, response: str, base: str) -> str:
+    @staticmethod
+    def _parse_severity_adjustment(response: str, base: str) -> str:
         levels = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
         try:
             idx = levels.index(base.upper())

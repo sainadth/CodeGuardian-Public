@@ -71,9 +71,9 @@ class BuiltinAnalyzer:
                 "severity": "HIGH",
             },
             {
-                "pattern": r"yaml\.load\s*\([^)]*(?!Loader)",
+                "pattern": r"yaml\.load\s*\([^,)]+\)",
                 "type": "unsafe_yaml",
-                "message": "yaml.load() without Loader is unsafe. Use yaml.safe_load() instead.",
+                "message": "yaml.load() called with a single argument — no Loader specified. Use yaml.safe_load() or pass Loader=yaml.SafeLoader.",
                 "severity": "HIGH",
             },
             {
@@ -213,12 +213,6 @@ class BuiltinAnalyzer:
                 "severity": "MEDIUM",
             },
             {
-                "pattern": r"\.unwrap\(\)",
-                "type": "unwrap_panic",
-                "message": "unwrap() will panic on None/Err. Use match, if let, or ? operator.",
-                "severity": "LOW",
-            },
-            {
                 "pattern": r"std::mem::transmute",
                 "type": "transmute_use",
                 "message": "std::mem::transmute is extremely unsafe. Ensure this is necessary.",
@@ -251,9 +245,9 @@ class BuiltinAnalyzer:
                 "severity": "HIGH",
             },
             {
-                "pattern": r"\bmalloc\s*\([^)]*\)(?!.*free)",
-                "type": "memory_leak",
-                "message": "malloc() without corresponding free() may cause memory leak.",
+                "pattern": r"\bmalloc\s*\([^)]*\)",
+                "type": "malloc_no_check",
+                "message": "malloc() return value should be checked for NULL and paired with free(). Consider using RAII or smart pointers.",
                 "severity": "MEDIUM",
             },
         ],
@@ -367,12 +361,6 @@ class BuiltinAnalyzer:
                 "message": "eval in shell scripts can execute arbitrary commands.",
                 "severity": "HIGH",
             },
-            {
-                "pattern": r"\$\{?\w+\}?\s*(?:&&|;|\|)",
-                "type": "unquoted_variable",
-                "message": "Unquoted variable in command context. Quote variables to prevent injection.",
-                "severity": "MEDIUM",
-            },
         ],
     }
 
@@ -437,12 +425,6 @@ class BuiltinAnalyzer:
                 "message": "console statement found. Remove or use proper logging in production.",
                 "severity": "LOW",
             },
-            {
-                "pattern": r"\.then\s*\([^)]*\)(?!.*\.catch)",
-                "type": "unhandled_promise",
-                "message": "Promise chain without .catch(). Add error handling.",
-                "severity": "MEDIUM",
-            },
         ],
         "typescript": [],  # inherits javascript
         "jsx": [],  # inherits javascript
@@ -467,12 +449,6 @@ class BuiltinAnalyzer:
             },
         ],
         "go": [
-            {
-                "pattern": r"if\s+err\s*!=\s*nil\s*\{[^}]*\}",
-                "type": "error_handling",
-                "message": "Error handling block found. Ensure errors are properly propagated.",
-                "severity": "LOW",
-            },
             {
                 "pattern": r"fmt\.Print",
                 "type": "fmt_print",

@@ -10,6 +10,11 @@ from groq import Groq
 from llm.llm_interface import LLMInterface
 
 
+class LLMError(Exception):
+    """Raised when LLM generation fails."""
+    pass
+
+
 class GroqClient(LLMInterface):
     """Groq API client - FREE tier with excellent performance"""
     
@@ -80,8 +85,7 @@ class GroqClient(LLMInterface):
             return response.choices[0].message.content
             
         except Exception as e:
-            print(f"Error calling Groq API: {e}")
-            return f"[LLM Error: {str(e)}]"
+            raise LLMError(f"Groq API call failed: {e}") from e
     
     def is_available(self) -> bool:
         """Check if Groq API is available"""
@@ -93,7 +97,7 @@ class GroqClient(LLMInterface):
                 max_tokens=5
             )
             return True
-        except:
+        except Exception:
             return False
     
     def get_provider_name(self) -> str:

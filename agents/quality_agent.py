@@ -10,9 +10,6 @@ from agents.base_agent import BaseAgent
 from analyzers.pylint_analyzer import PylintAnalyzer
 from analyzers.builtin_analyzer import BuiltinAnalyzer
 from core.issue import Issue
-from core.context import ProjectContext
-from llm.explanation_engine import ExplanationEngine
-from utils.language_detector import LanguageDetector
 
 
 class QualityAgent(BaseAgent):
@@ -26,7 +23,8 @@ class QualityAgent(BaseAgent):
     """
 
     def __init__(self, groq_api_key=None, llm_client=None, use_llm: bool = True):
-        super().__init__("QualityAgent")
+        super().__init__("QualityAgent", groq_api_key=groq_api_key,
+                         llm_client=llm_client, use_llm=use_llm)
 
         # Python analyzer
         self.pylint_analyzer = PylintAnalyzer()
@@ -52,28 +50,13 @@ class QualityAgent(BaseAgent):
             self.semgrep = None
             self.has_semgrep = False
 
-        # LLM enhancement
-        self.explanation_engine = None
-        if use_llm:
-            if llm_client:
-                self.explanation_engine = ExplanationEngine(llm_client)
-            else:
-                try:
-                    from llm.groq_client import GroqClient
-                    client = GroqClient(api_key=groq_api_key) if groq_api_key else GroqClient()
-                    self.explanation_engine = ExplanationEngine(client)
-                except Exception:
-                    self.explanation_engine = None
-
-    def analyze(self, file_path: str, context: Optional[ProjectContext] = None) -> Dict[str, Any]:
+    def analyze(self, file_path: str, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Analyze code quality for any supported language."""
-        if not LanguageDetector.is_supported(file_path):
+        lang_info = self._detect_language(file_path)
+        if lang_info is None:
             return self._empty(f"Unsupported file type: {Path(file_path).suffix}")
 
-        lang_id = LanguageDetector.detect(file_path)
-        lang_info = LanguageDetector.get_language_info(file_path)
-        lang_name = lang_info["name"] if lang_info else lang_id
-        ext = Path(file_path).suffix.lower()
+        lang_id, lang_name, ext = lang_info
         tools_used = []
         raw_results: list = []
 
@@ -116,32 +99,25 @@ class QualityAgent(BaseAgent):
                 "issues": issues,
                 "issue_count": len(issues),
                 "metrics": {"tool": f"{tool_label} ({lang_name})", "files_scanned": 1},
+                "llm_enhanced": self.explanation_engine is not None,
             }
 
         except Exception as e:
             return {"agent": self.name, "issues": [], "issue_count": 0,
-                    "metrics": {"error": str(e)}}
+                    "metrics": {"error": str(e)}, "llm_enhanced": False}
 
-    def _convert_to_issues(self, raw_list, file_path, context):
+    def _convert_to_issues(self, raw_list: List[dict], file_path: str,
+                           context: Optional[Dict[str, Any]]) -> List[Issue]:
         """Convert heterogeneous raw results to Issue objects with dedup."""
+        deduped = self._dedup_raw_issues(raw_list)
         issues = []
-        seen = set()
 
-        for raw in raw_list:
-            if "error" in raw:
-                continue
-
-            # Normalize keys across Pylint / ESLint / Semgrep / Builtin
+        for raw in deduped:
             line = raw.get("line") or raw.get("line_number", 0)
             msg = raw.get("message", "Quality issue detected")
             itype = raw.get("symbol") or raw.get("type", "quality-issue")
             severity = raw.get("severity", "LOW")
             rule_id = raw.get("message_id") or raw.get("rule_id") or raw.get("type", "")
-
-            dedup_key = (itype, line, msg[:60])
-            if dedup_key in seen:
-                continue
-            seen.add(dedup_key)
 
             code = raw.get("code", "")
             if not code:
@@ -167,20 +143,3 @@ class QualityAgent(BaseAgent):
             issues.append(issue)
 
         return issues
-
-    def _enhance_with_llm(self, issue, context):
-        if not self.explanation_engine:
-            return
-        try:
-            explanation = self.explanation_engine.explain_issue(issue)
-            if explanation:
-                issue.explanation = explanation
-            fix = self.explanation_engine.suggest_fix(issue)
-            if fix:
-                issue.fix_suggestion = fix
-        except Exception as e:
-            self.log(f"LLM enhancement failed: {e}", "WARNING")
-
-    def _empty(self, reason):
-        return {"agent": self.name, "issues": [], "issue_count": 0,
-                "metrics": {"tool": "None", "reason": reason}}

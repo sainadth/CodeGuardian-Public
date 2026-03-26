@@ -1,0 +1,499 @@
+/* ════════════════════════════════════════════════════════════
+   PipelineFlow – React Flow interactive pipeline panel
+   ════════════════════════════════════════════════════════════ */
+
+/* ── Wrapper shell ──────────────────────────────────────── */
+.pf-wrapper {
+  background: rgba(28, 28, 30, .94);
+  backdrop-filter: blur(28px) saturate(200%);
+  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  border: .5px solid rgba(255, 255, 255, .08);
+  border-radius: 18px;
+  overflow: hidden;
+  margin-bottom: 1.5rem;
+  box-shadow:
+    0 8px 48px rgba(0, 0, 0, .3),
+    inset 0 .5px 0 rgba(255, 255, 255, .06);
+}
+
+/* ── Header ─────────────────────────────────────────────── */
+.pf-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: .85rem 1.5rem;
+  border-bottom: .5px solid rgba(255, 255, 255, .06);
+}
+.pf-header-left {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  color: rgba(255, 255, 255, .85);
+}
+.pf-title {
+  font-size: .95rem;
+  font-weight: 700;
+  letter-spacing: .01em;
+}
+.pf-counter {
+  font-size: .72rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, .3);
+  background: rgba(255, 255, 255, .04);
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.pf-counter-done {
+  background: rgba(48, 209, 88, .12) !important;
+  color: rgba(48, 209, 88, .85) !important;
+}
+.pf-header-right {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+}
+.pf-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: .72rem;
+  color: rgba(100, 210, 255, .7);
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'SF Mono', 'JetBrains Mono', monospace;
+}
+.pf-files {
+  font-size: .72rem;
+  color: rgba(255, 255, 255, .3);
+  font-variant-numeric: tabular-nums;
+}
+.pf-pct {
+  font-size: .85rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, .5);
+  min-width: 2.5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Progress bar ───────────────────────────────────────── */
+.pf-progress-track {
+  height: 3px;
+  background: rgba(255, 255, 255, .04);
+}
+.pf-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #0a84ff, #bf5af2, #ff375f);
+  transition: width .6s cubic-bezier(.4, 0, .2, 1);
+  border-radius: 0 2px 2px 0;
+  position: relative;
+}
+.pf-progress-fill::after {
+  content: '';
+  position: absolute;
+  right: 0; top: -1px; bottom: -1px;
+  width: 24px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .35));
+  border-radius: 0 2px 2px 0;
+  animation: pf-shimmer 1.5s ease-in-out infinite;
+}
+@keyframes pf-shimmer {
+  0%, 100% { opacity: 0; }
+  50%       { opacity: 1; }
+}
+
+/* ── Language pills ─────────────────────────────────────── */
+.pf-langs {
+  display: flex;
+  gap: .3rem;
+  flex-wrap: wrap;
+  padding: .5rem 1.5rem;
+  border-bottom: .5px solid rgba(255, 255, 255, .04);
+}
+.pf-lang {
+  font-size: .65rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(191, 90, 242, .1);
+  color: rgba(199, 163, 235, .85);
+  border: .5px solid rgba(191, 90, 242, .18);
+}
+.pf-lang small { opacity: .55; }
+
+/* ── Spin animation (for Loader icon on running nodes) ──── */
+@keyframes n8n-spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+.n8n-spin {
+  animation: n8n-spin 1.2s linear infinite;
+  display: block;
+}
+
+/* ── React Flow canvas ──────────────────────────────────── */
+.pf-canvas {
+  height: 400px;
+  position: relative;
+}
+
+/* Override React Flow chrome to match dark theme */
+.pf-canvas .react-flow {
+  background: transparent !important;
+}
+.pf-canvas .react-flow__background {
+  background: transparent !important;
+}
+.pf-controls {
+  border-radius: 10px !important;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .3) !important;
+}
+.pf-canvas .react-flow__controls-button {
+  background: rgba(28, 28, 30, .9) !important;
+  border-color: rgba(255, 255, 255, .08) !important;
+  color: rgba(255, 255, 255, .6) !important;
+  fill: rgba(255, 255, 255, .6) !important;
+}
+.pf-canvas .react-flow__controls-button:hover {
+  background: rgba(255, 255, 255, .06) !important;
+}
+.pf-canvas .react-flow__edge-path {
+  stroke-linecap: round;
+}
+/* Remove React Flow attribution */
+.pf-canvas .react-flow__attribution {
+  display: none;
+}
+
+/* ── Follow toggle button ───────────────────────────────── */
+.pf-follow-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: .5px solid rgba(255, 255, 255, .1);
+  background: rgba(255, 255, 255, .04);
+  color: rgba(255, 255, 255, .4);
+  font-size: .65rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .2s, color .2s, border-color .2s;
+  letter-spacing: .02em;
+}
+.pf-follow-btn:hover {
+  background: rgba(255, 255, 255, .08);
+  color: rgba(255, 255, 255, .7);
+}
+.pf-follow-active {
+  border-color: rgba(100, 210, 255, .3) !important;
+  background: rgba(100, 210, 255, .08) !important;
+  color: rgba(100, 210, 255, .85) !important;
+}
+
+/* ── Footer: legend + hint ──────────────────────────────── */
+.pf-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: .35rem 1.2rem .45rem;
+  border-top: .5px solid rgba(255, 255, 255, .04);
+}
+.pf-legend {
+  display: flex;
+  align-items: center;
+  gap: .85rem;
+}
+.pf-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: .62rem;
+  color: rgba(255, 255, 255, .3);
+  letter-spacing: .02em;
+}
+.pf-legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.pf-hint {
+  font-size: .62rem;
+  color: rgba(255, 255, 255, .15);
+  letter-spacing: .04em;
+}
+
+/* ══════════════════════════════════════════════════════════
+   PIPELINE NODE  (custom React Flow node)
+   ══════════════════════════════════════════════════════════ */
+.pfn {
+  position: relative;
+  width: 195px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .025);
+  border: 1px solid transparent;
+  overflow: hidden;
+  cursor: grab;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, .25);
+  transition: border-color .3s ease, box-shadow .3s ease;
+  user-select: none;
+}
+.pfn:hover {
+  box-shadow: 0 4px 20px rgba(0, 0, 0, .35);
+}
+.pfn:active { cursor: grabbing; }
+
+/* Status variants */
+.pfn-running {
+  background: rgba(100, 210, 255, .03);
+  border-color: rgba(100, 210, 255, .25) !important;
+}
+.pfn-completed { border-color: rgba(48, 209, 88, .15) !important; }
+.pfn-failed {
+  background: rgba(255, 69, 58, .04);
+  border-color: rgba(255, 69, 58, .25) !important;
+}
+.pfn-pending { opacity: .55; }
+
+/* ── Top accent stripe ──────────────────────────────────── */
+.pfn-stripe {
+  height: 3px;
+  background: var(--pfn-accent, #555);
+  position: relative;
+  overflow: hidden;
+}
+.pfn-pending .pfn-stripe { opacity: .2; }
+
+.pfn-sweep {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--pfn-accent, #64d2ff), transparent);
+  animation: pfn-sweep 1.8s ease-in-out infinite;
+}
+@keyframes pfn-sweep {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+/* ── Node body ──────────────────────────────────────────── */
+.pfn-body {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .6rem .7rem;
+}
+.pfn-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform .3s cubic-bezier(.34, 1.56, .64, 1);
+}
+.pfn:hover .pfn-icon { transform: scale(1.1); }
+.pfn-pending .pfn-icon { opacity: .4; }
+
+.pfn-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.pfn-label {
+  font-size: .76rem;
+  font-weight: 650;
+  color: rgba(255, 255, 255, .88);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pfn-pending .pfn-label { color: rgba(255, 255, 255, .3); }
+.pfn-detail {
+  font-size: .6rem;
+  color: rgba(255, 255, 255, .3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pfn-running .pfn-detail   { color: rgba(100, 210, 255, .65); }
+.pfn-completed .pfn-detail { color: rgba(48, 209, 88, .6); }
+
+.pfn-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.pfn-pill {
+  font-size: .58rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(255, 159, 10, .14);
+  color: rgba(255, 214, 10, .9);
+  border: .5px solid rgba(255, 159, 10, .2);
+  font-variant-numeric: tabular-nums;
+}
+.pfn-dur {
+  font-size: .58rem;
+  color: rgba(255, 255, 255, .22);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Running glow halo ──────────────────────────────────── */
+.pfn-glow {
+  position: absolute;
+  inset: -1px;
+  border-radius: 14px;
+  pointer-events: none;
+  box-shadow: 0 0 18px var(--pfn-accent, #64d2ff), inset 0 0 10px transparent;
+  opacity: .2;
+  animation: pfn-glow 2s ease-in-out infinite;
+}
+@keyframes pfn-glow {
+  0%, 100% { opacity: .2; }
+  50%       { opacity: .5; }
+}
+
+/* ── Responsive ─────────────────────────────────────────── */
+@media (max-width: 640px) {
+  .pf-canvas { height: 340px; }
+  .pf-header { flex-direction: column; gap: .5rem; align-items: flex-start; }
+  .pf-file   { max-width: 140px; }
+}
+
+/* ══════════════════════════════════════════════════════════
+   LIGHT THEME OVERRIDES
+   ══════════════════════════════════════════════════════════ */
+[data-theme="light"] .pf-wrapper {
+  background: rgba(255, 255, 255, .97);
+  border-color: rgba(0, 0, 0, .1);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, .08), inset 0 .5px 0 rgba(255, 255, 255, .9);
+}
+[data-theme="light"] .pf-header {
+  border-color: rgba(0, 0, 0, .08);
+}
+[data-theme="light"] .pf-header-left {
+  color: #1e293b;
+}
+[data-theme="light"] .pf-title {
+  color: #0f172a;
+}
+[data-theme="light"] .pf-counter {
+  color: rgba(0, 0, 0, .45);
+  background: rgba(0, 0, 0, .05);
+}
+[data-theme="light"] .pf-counter-done {
+  background: rgba(22, 163, 74, .1) !important;
+  color: rgba(22, 163, 74, .85) !important;
+}
+[data-theme="light"] .pf-files,
+[data-theme="light"] .pf-pct {
+  color: rgba(0, 0, 0, .45);
+}
+[data-theme="light"] .pf-file {
+  color: rgba(2, 132, 199, .75);
+}
+[data-theme="light"] .pf-hint {
+  color: rgba(0, 0, 0, .2);
+}
+[data-theme="light"] .pf-langs {
+  border-color: rgba(0, 0, 0, .06);
+}
+[data-theme="light"] .pf-lang {
+  background: rgba(147, 51, 234, .07);
+  color: rgba(88, 28, 135, .8);
+  border-color: rgba(147, 51, 234, .16);
+}
+[data-theme="light"] .pf-progress-track {
+  background: rgba(0, 0, 0, .06);
+}
+
+/* Light node styles */
+[data-theme="light"] .pfn {
+  background: rgba(0, 0, 0, .025);
+  border-color: rgba(0, 0, 0, .1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+}
+[data-theme="light"] .pfn:hover {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .12);
+}
+[data-theme="light"] .pfn-running {
+  background: rgba(0, 110, 190, .04);
+  border-color: rgba(0, 110, 190, .28) !important;
+}
+[data-theme="light"] .pfn-completed {
+  border-color: rgba(22, 163, 74, .22) !important;
+}
+[data-theme="light"] .pfn-failed {
+  background: rgba(220, 38, 38, .04);
+  border-color: rgba(220, 38, 38, .25) !important;
+}
+[data-theme="light"] .pfn-pending {
+  opacity: .65;
+}
+[data-theme="light"] .pfn-label {
+  color: #1e293b;
+}
+[data-theme="light"] .pfn-pending .pfn-label {
+  color: rgba(0, 0, 0, .35);
+}
+[data-theme="light"] .pfn-detail {
+  color: rgba(0, 0, 0, .38);
+}
+[data-theme="light"] .pfn-running .pfn-detail {
+  color: rgba(0, 110, 190, .75);
+}
+[data-theme="light"] .pfn-completed .pfn-detail {
+  color: rgba(22, 163, 74, .7);
+}
+[data-theme="light"] .pfn-dur {
+  color: rgba(0, 0, 0, .28);
+}
+
+/* Light React Flow controls */
+[data-theme="light"] .pf-canvas .react-flow__controls-button {
+  background: rgba(255, 255, 255, .95) !important;
+  border-color: rgba(0, 0, 0, .12) !important;
+  color: rgba(0, 0, 0, .55) !important;
+  fill: rgba(0, 0, 0, .55) !important;
+}
+[data-theme="light"] .pf-canvas .react-flow__controls-button:hover {
+  background: rgba(0, 0, 0, .04) !important;
+}
+
+/* Light mode background dots */
+[data-theme="light"] .pf-canvas .react-flow__background pattern circle {
+  fill: rgba(0, 0, 0, .06) !important;
+}
+[data-theme="light"] .pf-follow-btn {
+  border-color: rgba(0, 0, 0, .12);
+  background: rgba(0, 0, 0, .03);
+  color: rgba(0, 0, 0, .4);
+}
+[data-theme="light"] .pf-follow-btn:hover {
+  background: rgba(0, 0, 0, .06);
+  color: rgba(0, 0, 0, .65);
+}
+[data-theme="light"] .pf-follow-active {
+  border-color: rgba(0, 110, 190, .3) !important;
+  background: rgba(0, 110, 190, .07) !important;
+  color: rgba(0, 110, 190, .85) !important;
+}
+[data-theme="light"] .pf-footer {
+  border-color: rgba(0, 0, 0, .06);
+}
+[data-theme="light"] .pf-legend-item {
+  color: rgba(0, 0, 0, .35);
+}
+[data-theme="light"] .pf-hint {
+  color: rgba(0, 0, 0, .2);
+}

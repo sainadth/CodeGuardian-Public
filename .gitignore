@@ -84,6 +84,12 @@ temp/
 tmp/
 *.tmp
 
+# Claude Code local settings (user-specific, not shared)
+.claude/settings.local.json
+
+# Screenshots (local dev artifacts)
+screenshots/
+
 # Frontend/Node.js (if present in root)
 node_modules/
 npm-debug.log*

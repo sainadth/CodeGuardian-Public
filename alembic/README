@@ -1,0 +1,11 @@
+Generic single-database configuration with async SQLAlchemy.
+
+Usage:
+  # Create a new migration (auto-detect changes):
+  alembic revision --autogenerate -m "description"
+
+  # Apply all migrations:
+  alembic upgrade head
+
+  # Rollback one step:
+  alembic downgrade -1

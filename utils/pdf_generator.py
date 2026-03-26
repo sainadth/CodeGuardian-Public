@@ -20,27 +20,36 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Dict, Any
 from collections import defaultdict
+import re as _re
 
 # ── Brand palette ──────────────────────────────────────────────
 BRAND = colors.HexColor('#0A84FF')       # Primary blue
-BRAND_DARK = colors.HexColor('#0066CC')
+BRAND_DARK = colors.HexColor('#003D99')  # Deep navy for headers
 BG_DARK = colors.HexColor('#1C1C1E')
-BG_CARD = colors.HexColor('#F8F9FA')
-TEXT_PRIMARY = colors.HexColor('#1A1A2E')
-TEXT_SECONDARY = colors.HexColor('#6C757D')
-DIVIDER = colors.HexColor('#DEE2E6')
+BG_CARD = colors.HexColor('#F4F6FB')     # Slightly cool white
+BG_LIGHT = colors.HexColor('#FFFFFF')
+TEXT_PRIMARY = colors.HexColor('#111827')
+TEXT_SECONDARY = colors.HexColor('#6B7280')
+DIVIDER = colors.HexColor('#D1D5DB')
+ACCENT_BLUE = colors.HexColor('#1D4ED8')
 
 SEV_COLORS = {
-    'CRITICAL': colors.HexColor('#DC3545'),
-    'HIGH':     colors.HexColor('#FD7E14'),
-    'MEDIUM':   colors.HexColor('#FFC107'),
-    'LOW':      colors.HexColor('#28A745'),
+    'CRITICAL': colors.HexColor('#B91C1C'),  # deeper red
+    'HIGH':     colors.HexColor('#C2410C'),  # deeper orange
+    'MEDIUM':   colors.HexColor('#92400E'),  # amber-brown
+    'LOW':      colors.HexColor('#166534'),  # deep green
 }
 SEV_BG = {
-    'CRITICAL': colors.HexColor('#FDE8EA'),
-    'HIGH':     colors.HexColor('#FFF3E0'),
-    'MEDIUM':   colors.HexColor('#FFF8E1'),
-    'LOW':      colors.HexColor('#E8F5E9'),
+    'CRITICAL': colors.HexColor('#FEE2E2'),  # red-50
+    'HIGH':     colors.HexColor('#FFEDD5'),  # orange-50
+    'MEDIUM':   colors.HexColor('#FEF3C7'),  # amber-50
+    'LOW':      colors.HexColor('#DCFCE7'),  # green-50
+}
+SEV_ACCENT = {
+    'CRITICAL': colors.HexColor('#EF4444'),
+    'HIGH':     colors.HexColor('#F97316'),
+    'MEDIUM':   colors.HexColor('#F59E0B'),
+    'LOW':      colors.HexColor('#22C55E'),
 }
 SEV_LABELS = {
     'CRITICAL': 'CRITICAL',
@@ -61,6 +70,22 @@ def _esc(text):
     if not text:
         return ''
     return str(text).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
+
+def _format_llm_text(text: str) -> str:
+    """
+    Convert LLM-style numbered list text (e.g. '1. A 2. B 3. C') into
+    multi-line ReportLab Paragraph markup using <br/> tags.
+    Also converts bullet-point text starting with '• ' or '- '.
+    """
+    if not text:
+        return ''
+    escaped = _esc(text)
+    # Insert line break before numbered items (except the very first)
+    formatted = _re.sub(r'\s+(\d+\.\s)', r'<br/>\1', escaped)
+    # Insert line break before bullet points
+    formatted = _re.sub(r'\s+([-•]\s)', r'<br/>\1', formatted)
+    return formatted.strip()
 
 
 class PDFReportGenerator:
@@ -86,8 +111,8 @@ class PDFReportGenerator:
         ))
         self.styles.add(ParagraphStyle(
             name='SectionHeader',
-            fontSize=18, fontName='Helvetica-Bold',
-            textColor=BRAND_DARK, spaceBefore=18, spaceAfter=10,
+            fontSize=17, fontName='Helvetica-Bold',
+            textColor=ACCENT_BLUE, spaceBefore=18, spaceAfter=10,
             borderPadding=(0, 0, 4, 0),
         ))
         self.styles.add(ParagraphStyle(
@@ -98,7 +123,7 @@ class PDFReportGenerator:
         self.styles.add(ParagraphStyle(
             name='BodyText2',
             fontSize=10, fontName='Helvetica',
-            textColor=TEXT_PRIMARY, leading=14,
+            textColor=TEXT_PRIMARY, leading=15,
             spaceAfter=6,
         ))
         self.styles.add(ParagraphStyle(
@@ -115,11 +140,11 @@ class PDFReportGenerator:
         self.styles.add(ParagraphStyle(
             name='CodeBlock',
             fontSize=8.5, fontName='Courier',
-            textColor=colors.HexColor('#212529'),
-            backColor=colors.HexColor('#F1F3F5'),
+            textColor=colors.HexColor('#1E293B'),
+            backColor=colors.HexColor('#E2E8F0'),
             leftIndent=12, rightIndent=12,
             spaceBefore=4, spaceAfter=4,
-            leading=12, borderPadding=6,
+            leading=13, borderPadding=6,
         ))
         self.styles.add(ParagraphStyle(
             name='SuggestionText',
@@ -145,13 +170,45 @@ class PDFReportGenerator:
             textColor=TEXT_PRIMARY, leading=14,
             leftIndent=10, spaceAfter=8,
         ))
+        self.styles.add(ParagraphStyle(
+            name='TableCell',
+            fontSize=8, fontName='Helvetica',
+            textColor=TEXT_PRIMARY, leading=11,
+            spaceAfter=0,
+        ))
+        self.styles.add(ParagraphStyle(
+            name='TableCellMono',
+            fontSize=7.5, fontName='Courier',
+            textColor=TEXT_SECONDARY, leading=10,
+            spaceAfter=0,
+        ))
 
     # ── Section divider ────────────────────────────────────
     def _section_line(self):
         return HRFlowable(
-            width="100%", thickness=1.5,
-            color=BRAND, spaceBefore=4, spaceAfter=10,
+            width="100%", thickness=2,
+            color=ACCENT_BLUE, spaceBefore=4, spaceAfter=10,
         )
+
+    def _section_badge(self, label: str, count: int, color_hex: str) -> Table:
+        """Colored badge row showing section label + count."""
+        badge = Table(
+            [[Paragraph(
+                f'<font color="white"><b>{label}</b></font>'
+                f'<font color="rgba(255,255,255,0.7)">  ·  {count} issues</font>',
+                ParagraphStyle('badge', fontSize=11, fontName='Helvetica-Bold',
+                               textColor=colors.white, leading=14),
+            )]],
+            colWidths=[6.8 * inch],
+        )
+        badge.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor(color_hex)),
+            ('LEFTPADDING', (0, 0), (-1, -1), 14),
+            ('TOPPADDING', (0, 0), (-1, -1), 8),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+            ('ROUNDEDCORNERS', [6, 6, 6, 6]),
+        ]))
+        return badge
 
     # ── Main generate ──────────────────────────────────────
     def generate_pdf(self, report_data: dict, output_path: str):
@@ -311,18 +368,18 @@ class PDFReportGenerator:
         t = Table(table_data, colWidths=[1.8 * inch, 1.2 * inch, 3.8 * inch])
         style_cmds = [
             # Header
-            ('BACKGROUND', (0, 0), (-1, 0), BRAND_DARK),
+            ('BACKGROUND', (0, 0), (-1, 0), ACCENT_BLUE),
             ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
             ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
             ('FONTSIZE', (0, 0), (-1, 0), 11),
-            ('TOPPADDING', (0, 0), (-1, 0), 10),
-            ('BOTTOMPADDING', (0, 0), (-1, 0), 10),
+            ('TOPPADDING', (0, 0), (-1, 0), 11),
+            ('BOTTOMPADDING', (0, 0), (-1, 0), 11),
             # Global
             ('ALIGN', (1, 0), (1, -1), 'CENTER'),
             ('FONTSIZE', (0, 1), (-1, -1), 10),
             ('FONTNAME', (0, 1), (0, -1), 'Helvetica-Bold'),
-            ('TOPPADDING', (0, 1), (-1, -1), 8),
-            ('BOTTOMPADDING', (0, 1), (-1, -1), 8),
+            ('TOPPADDING', (0, 1), (-1, -1), 9),
+            ('BOTTOMPADDING', (0, 1), (-1, -1), 9),
             ('LEFTPADDING', (0, 0), (-1, -1), 12),
             ('GRID', (0, 0), (-1, -1), 0.5, DIVIDER),
             ('ROUNDEDCORNERS', [6, 6, 6, 6]),
@@ -481,8 +538,11 @@ class PDFReportGenerator:
         for issue in issues:
             by_severity[issue.get('severity', 'UNKNOWN')].append(issue)
 
-        markers = {
-            'CRITICAL': '[!]', 'HIGH': '[!!]', 'MEDIUM': '[~]', 'LOW': '[i]'
+        SEV_BADGE_COLORS = {
+            'CRITICAL': '#B91C1C',
+            'HIGH':     '#C2410C',
+            'MEDIUM':   '#92400E',
+            'LOW':      '#166534',
         }
 
         for sev in ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']:
@@ -490,40 +550,52 @@ class PDFReportGenerator:
             if not sev_issues:
                 continue
 
-            color_hex = SEV_COLORS[sev].hexval()
-            elements.append(Paragraph(
-                f'<font color="{color_hex}">{markers[sev]}</font> '
-                f'{sev} Issues ({len(sev_issues)})',
-                self.styles['SubHeader'],
+            elements.append(self._section_badge(
+                f'{sev} Issues', len(sev_issues), SEV_BADGE_COLORS[sev]
             ))
-            elements.append(Spacer(1, 0.05 * inch))
+            elements.append(Spacer(1, 0.08 * inch))
 
             # Summary table for this severity
-            table_rows = [['#', 'File', 'Line', 'Issue Type', 'Description']]
+            hdr_style = ParagraphStyle(
+                'TblHdr', fontSize=9, fontName='Helvetica-Bold',
+                textColor=colors.white, leading=12,
+            )
+            table_rows = [[
+                Paragraph('#', hdr_style),
+                Paragraph('File', hdr_style),
+                Paragraph('Line', hdr_style),
+                Paragraph('Issue Type', hdr_style),
+                Paragraph('Description', hdr_style),
+            ]]
             for idx, issue in enumerate(sev_issues[:15], 1):
                 fp = Path(issue.get('file_path', '')).name or issue.get('file', '')
                 ln = str(issue.get('line_number', issue.get('line', '')))
-                itype = issue.get('type', issue.get('title', 'Unknown'))[:30]
-                desc = (issue.get('tool_message', issue.get('description', ''))[:60] or '')
-                table_rows.append([str(idx), _esc(str(fp)), ln, _esc(itype), _esc(desc)])
+                itype = issue.get('type', issue.get('title', 'Unknown'))[:40]
+                desc_raw = issue.get('description', issue.get('tool_message', '')) or ''
+                table_rows.append([
+                    Paragraph(str(idx), self.styles['TableCell']),
+                    Paragraph(_esc(str(fp)), self.styles['TableCellMono']),
+                    Paragraph(ln, self.styles['TableCell']),
+                    Paragraph(_esc(itype), self.styles['TableCell']),
+                    Paragraph(_format_llm_text(desc_raw), self.styles['TableCell']),
+                ])
 
-            col_w = [0.4 * inch, 1.6 * inch, 0.6 * inch, 1.6 * inch, 2.6 * inch]
+            col_w = [0.3 * inch, 1.4 * inch, 0.45 * inch, 1.55 * inch, 3.1 * inch]
             t = Table(table_rows, colWidths=col_w, repeatRows=1)
             t.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), SEV_COLORS[sev]),
-                ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-                ('FONTSIZE', (0, 0), (-1, 0), 9),
-                ('FONTSIZE', (0, 1), (-1, -1), 8),
-                ('FONTNAME', (0, 1), (-1, -1), 'Helvetica'),
+                ('BACKGROUND', (0, 0), (-1, 0), SEV_ACCENT.get(sev, BRAND)),
+                ('TOPPADDING', (0, 0), (-1, 0), 8),
+                ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
+                ('TOPPADDING', (0, 1), (-1, -1), 6),
+                ('BOTTOMPADDING', (0, 1), (-1, -1), 6),
+                ('LEFTPADDING', (0, 0), (-1, -1), 6),
+                ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+                ('VALIGN', (0, 0), (-1, -1), 'TOP'),
                 ('ALIGN', (0, 0), (0, -1), 'CENTER'),
                 ('ALIGN', (2, 0), (2, -1), 'CENTER'),
-                ('TOPPADDING', (0, 0), (-1, -1), 6),
-                ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-                ('LEFTPADDING', (0, 0), (-1, -1), 6),
                 ('ROWBACKGROUNDS', (0, 1), (-1, -1),
-                 [colors.white, SEV_BG[sev]]),
-                ('GRID', (0, 0), (-1, -1), 0.4, DIVIDER),
+                 [BG_LIGHT, SEV_BG[sev]]),
+                ('GRID', (0, 0), (-1, -1), 0.5, DIVIDER),
                 ('ROUNDEDCORNERS', [4, 4, 4, 4]),
             ]))
             elements.append(t)
@@ -553,6 +625,7 @@ class PDFReportGenerator:
         elements = []
 
         sev_color = SEV_COLORS.get(severity, BRAND)
+        sev_accent = SEV_ACCENT.get(severity, BRAND)
         sev_bg = SEV_BG.get(severity, BG_CARD)
 
         issue_type = issue.get('type', issue.get('title', 'Unknown'))
@@ -569,9 +642,9 @@ class PDFReportGenerator:
         )
         elements.append(Paragraph(title_text, self.styles['IssueTitle']))
 
-        # Description
-        tool_msg = issue.get('tool_message', issue.get('description', 'No description'))
-        elements.append(Paragraph(_esc(tool_msg), self.styles['BodyText2']))
+        # Description (prefer the UI description field which may include complexity notes)
+        desc = issue.get('description') or issue.get('tool_message') or 'No description'
+        elements.append(Paragraph(_format_llm_text(desc), self.styles['BodyText2']))
 
         # Code snippet
         code = issue.get('code_snippet', '')
@@ -581,19 +654,19 @@ class PDFReportGenerator:
             ))
             elements.append(Paragraph(_esc(code), self.styles['CodeBlock']))
 
-        # Explanation (LLM)
+        # Explanation (LLM) — only if different from the description
         explanation = issue.get('explanation', '')
-        if explanation:
+        if explanation and explanation != desc:
             elements.append(Paragraph(
-                f'<b>Explanation:</b> {_esc(explanation)}',
+                f'<b>Explanation:</b> {_format_llm_text(explanation)}',
                 self.styles['ExplanationText'],
             ))
 
         # Fix suggestion
-        fix = issue.get('fix_suggestion', issue.get('recommendation', ''))
+        fix = issue.get('fix_suggestion') or issue.get('recommendation') or ''
         if fix:
             elements.append(Paragraph(
-                f'<b>Fix:</b> {_esc(fix)}',
+                f'<b>Fix:</b> {_format_llm_text(fix)}',
                 self.styles['SuggestionText'],
             ))
 
@@ -606,20 +679,10 @@ class PDFReportGenerator:
             ('BACKGROUND', (0, 0), (-1, -1), sev_bg),
             ('LEFTPADDING', (0, 0), (-1, -1), 14),
             ('RIGHTPADDING', (0, 0), (-1, -1), 10),
-            ('TOPPADDING', (0, 0), (0, 0), 8),
-            ('BOTTOMPADDING', (0, -1), (-1, -1), 8),
-            ('LINEBEFOREEEE', (0, 0), (0, -1), 4, sev_color),
-            ('ROUNDEDCORNERS', [0, 6, 6, 0]),
-        ]))
-        # Fallback: use BOX + left border via manual line
-        card_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, -1), sev_bg),
-            ('LEFTPADDING', (0, 0), (-1, -1), 14),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 10),
-            ('TOPPADDING', (0, 0), (0, 0), 8),
-            ('BOTTOMPADDING', (0, -1), (-1, -1), 8),
-            ('LINEBEFORE', (0, 0), (0, -1), 4, sev_color),
-            ('BOX', (0, 0), (-1, -1), 0.5, DIVIDER),
+            ('TOPPADDING', (0, 0), (0, 0), 10),
+            ('BOTTOMPADDING', (0, -1), (-1, -1), 10),
+            ('LINEBEFORE', (0, 0), (0, -1), 5, sev_accent),
+            ('BOX', (0, 0), (-1, -1), 0.8, sev_accent),
         ]))
 
         return [card_table]
