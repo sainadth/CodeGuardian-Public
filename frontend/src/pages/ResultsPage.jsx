@@ -102,6 +102,7 @@ function ResultsPage() {
   const [error, setError] = useState('')
   const [selectedSeverity, setSelectedSeverity] = useState('all')
   const [selectedVerification, setSelectedVerification] = useState('all')
+  const [selectedAgent, setSelectedAgent] = useState('all')
   const [searchText, setSearchText] = useState('')
   const [downloadingPDF, setDownloadingPDF] = useState(false)
   const intervalRef = useRef(null)
@@ -182,16 +183,27 @@ function ResultsPage() {
 
   const reviewData = job?.results?.review || results?.review || null
   const allIssues = useMemo(() => job?.results?.issues || results?.issues || [], [job, results])
+
+  const normalizeAgent = (issue) => {
+    const a = (issue.agent || issue.agent_name || '').toLowerCase()
+    if (a.includes('security'))    return 'security'
+    if (a.includes('quality'))     return 'quality'
+    if (a.includes('performance')) return 'performance'
+    if (a.includes('coverage'))    return 'coverage'
+    return null
+  }
+
   const filteredIssues = useMemo(() => allIssues.filter(i => {
-    const sevOk = selectedSeverity === 'all' || i.severity === selectedSeverity
-    const verOk = selectedVerification === 'all' || i.verification_status === selectedVerification
-    const textOk = !searchText || (
+    const sevOk   = selectedSeverity === 'all' || i.severity === selectedSeverity
+    const verOk   = selectedVerification === 'all' || i.verification_status === selectedVerification
+    const agentOk = selectedAgent === 'all' || normalizeAgent(i) === selectedAgent
+    const textOk  = !searchText || (
       (i.title || i.type || '').toLowerCase().includes(searchText.toLowerCase()) ||
       (i.description || i.tool_message || '').toLowerCase().includes(searchText.toLowerCase()) ||
       (i.file || i.file_path || '').toLowerCase().includes(searchText.toLowerCase())
     )
-    return sevOk && verOk && textOk
-  }), [allIssues, selectedSeverity, selectedVerification, searchText])
+    return sevOk && verOk && agentOk && textOk
+  }), [allIssues, selectedSeverity, selectedVerification, selectedAgent, searchText])
 
   /* ── Loading ────────────────────────────────────────────── */
   if (loading && !job) {
@@ -406,12 +418,20 @@ function ResultsPage() {
           {/* ── Agent Breakdown Cards ─── */}
           {job.results.by_agent && (
             <div className="agent-breakdown">
-              <h3 className="section-label"><FileCode size={16} /> Agent Breakdown</h3>
+              <h3 className="section-label"><FileCode size={16} /> Issues by Agent
+                <span style={{ fontSize: '0.72rem', fontWeight: 400, color: 'var(--text-muted)', marginLeft: 8 }}>click to filter</span>
+              </h3>
               <div className="agent-breakdown-grid">
                 {AGENTS.filter(a => a.key !== 'orchestrate' && a.key !== 'review' && a.key !== 'verify').map(({ key, label, icon: Icon, color, bg }) => {
-                  const count = job.results.by_agent[key] ?? 0
+                  const count   = job.results.by_agent[key] ?? 0
+                  const active  = selectedAgent === key
                   return (
-                    <div key={key} className="agent-breakdown-card">
+                    <div key={key}
+                         className={`agent-breakdown-card ${active ? 'abd-active' : ''}`}
+                         style={{ cursor: 'pointer', outline: active ? `2px solid ${color}` : 'none' }}
+                         onClick={() => setSelectedAgent(a => a === key ? 'all' : key)}
+                         role="button" tabIndex={0}
+                         onKeyDown={e => e.key === 'Enter' && setSelectedAgent(a => a === key ? 'all' : key)}>
                       <div className="abd-icon" style={{ background: bg, color }}>
                         <Icon size={18} />
                       </div>
@@ -484,12 +504,25 @@ function ResultsPage() {
                 </button>
               ))}
             </div>
-            {selectedVerification !== 'all' && (
-              <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Verification:</span>
-                <button className="filter-btn active" onClick={() => setSelectedVerification('all')}>
-                  {selectedVerification.replace('_', ' ')} ×
-                </button>
+            {(selectedVerification !== 'all' || selectedAgent !== 'all') && (
+              <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {selectedVerification !== 'all' && (
+                  <>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Verification:</span>
+                    <button className="filter-btn active" onClick={() => setSelectedVerification('all')}>
+                      {selectedVerification.replace('_', ' ')} ×
+                    </button>
+                  </>
+                )}
+                {selectedAgent !== 'all' && (
+                  <>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Agent:</span>
+                    <button className="filter-btn active" onClick={() => setSelectedAgent('all')}
+                            style={{ '--filter-btn-active': AGENTS.find(a => a.key === selectedAgent)?.color }}>
+                      {AGENTS.find(a => a.key === selectedAgent)?.label} ×
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -534,9 +567,22 @@ function ResultsPage() {
                   </div>
 
                   <div className="issue-meta">
+                    {(() => {
+                      const agentKey = normalizeAgent(issue)
+                      const agentMeta = agentKey && AGENTS.find(a => a.key === agentKey)
+                      return agentMeta ? (
+                        <span className="issue-agent-tag"
+                              style={{ background: agentMeta.bg, color: agentMeta.color, borderColor: agentMeta.color }}
+                              onClick={() => setSelectedAgent(k => k === agentKey ? 'all' : agentKey)}
+                              role="button" tabIndex={0}
+                              onKeyDown={e => e.key === 'Enter' && setSelectedAgent(k => k === agentKey ? 'all' : agentKey)}
+                              title={`Filter by ${agentMeta.label} agent`}>
+                          <agentMeta.icon size={11} style={{ marginRight: 3 }} />
+                          {agentMeta.label}
+                        </span>
+                      ) : null
+                    })()}
                     <span className="issue-category">{issue.category}</span>
-                    {issue.agent && <span className="issue-agent">{issue.agent}</span>}
-                    {issue.agent_name && !issue.agent && <span className="issue-agent">{issue.agent_name}</span>}
                     {issue.rule_id && <span className="issue-rule">{issue.rule_id}</span>}
                     {issue.time_complexity && (
                       <span className="issue-complexity" title="Time Complexity">

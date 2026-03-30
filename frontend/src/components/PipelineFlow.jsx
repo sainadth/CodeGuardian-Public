@@ -230,24 +230,46 @@ const nodeTypes = { pipeline: PipelineNode }
 
 /* ── Auto-zoom controller: centers on the running node ─────── */
 function FlowController({ steps, followActive }) {
-  const { fitView } = useReactFlow()
-  const prevRunning = useRef(null)
+  const { fitView, getNode, setCenter } = useReactFlow()
+  const prevFocusKey = useRef(null)
+  const hasFocused   = useRef(false)
 
   useEffect(() => {
     if (!followActive) return
     const running = steps.find(s => s.status === 'running')
-    if (running && running.id !== prevRunning.current) {
-      prevRunning.current = running.id
+    if (!running) return
+
+    const isParallel = PARALLEL_AGENTS.has(running.id)
+    const focusKey   = isParallel ? '__parallel__' : running.id
+
+    if (focusKey === prevFocusKey.current) return
+    prevFocusKey.current = focusKey
+
+    const delay = hasFocused.current ? 150 : 420
+    hasFocused.current = true
+
+    if (isParallel) {
+      // Fit all 4 parallel agents into view together
+      const nodeIds = steps
+        .filter(s => PARALLEL_AGENTS.has(s.id))
+        .map(s => ({ id: s.id }))
       setTimeout(() => {
-        fitView({
-          nodes: [{ id: running.id }],
-          duration: 700,
-          padding: 0.6,
-          maxZoom: 1.4,
-        })
-      }, 120)
+        fitView({ nodes: nodeIds, duration: 700, padding: 0.32, maxZoom: 1.0 })
+      }, delay)
+    } else {
+      // Use getNode + setCenter — avoids fitView's silent failure when
+      // node dimensions are not yet measured (single-node bounds = zero → no-op).
+      // getNode returns position from state (always available after init).
+      const targetId = running.id
+      setTimeout(() => {
+        const node = getNode(targetId)
+        if (!node) return
+        const cx = node.position.x + (node.width  ?? 195) / 2
+        const cy = node.position.y + (node.height ?? 60)  / 2
+        setCenter(cx, cy, { zoom: 1.25, duration: 700 })
+      }, delay)
     }
-  }, [steps, fitView, followActive])
+  }, [steps, fitView, getNode, setCenter, followActive])
 
   return null
 }

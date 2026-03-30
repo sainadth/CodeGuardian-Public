@@ -232,6 +232,12 @@ class PDFReportGenerator:
         story.extend(self._create_statistics_section(report_data))
         story.append(PageBreak())
 
+        # Issues by Agent
+        agent_section = self._create_agent_breakdown_section(report_data)
+        if agent_section:
+            story.extend(agent_section)
+            story.append(PageBreak())
+
         # Critical issues
         critical = [i for i in report_data.get('issues', [])
                     if i.get('severity') == 'CRITICAL']
@@ -508,6 +514,136 @@ class PDFReportGenerator:
 
         drawing.add(bc)
         return drawing
+
+    # ═══════════════════════════════════════════════════════
+    #  ISSUES BY AGENT
+    # ═══════════════════════════════════════════════════════
+    AGENT_META = [
+        ('security',    'Security Agent',    '#DC3545', '#FEE2E2'),
+        ('quality',     'Quality Agent',     '#0A84FF', '#EFF6FF'),
+        ('performance', 'Performance Agent', '#8B5CF6', '#F5F3FF'),
+        ('coverage',    'Coverage Agent',    '#28A745', '#DCFCE7'),
+    ]
+
+    def _normalize_agent(self, issue: dict) -> str:
+        """Return lowercase agent key from issue agent/agent_name field."""
+        a = (issue.get('agent') or issue.get('agent_name') or '').lower()
+        for key in ('security', 'quality', 'performance', 'coverage'):
+            if key in a:
+                return key
+        return 'other'
+
+    def _create_agent_breakdown_section(self, report_data: dict) -> List:
+        """Group issues by the agent that found them, one coloured section per agent."""
+        issues = report_data.get('issues', [])
+        if not issues:
+            return []
+
+        by_agent: Dict[str, list] = defaultdict(list)
+        for issue in issues:
+            by_agent[self._normalize_agent(issue)].append(issue)
+
+        # Only include agents that have issues
+        agents_present = [(key, label, fg, bg)
+                          for key, label, fg, bg in self.AGENT_META
+                          if by_agent.get(key)]
+        if not agents_present:
+            return []
+
+        elements: List = []
+        elements.append(Paragraph("Issues by Agent", self.styles['SectionHeader']))
+        elements.append(self._section_line())
+        elements.append(Paragraph(
+            "Issues grouped by the specialist agent that detected them.",
+            self.styles['BodyMuted']
+        ))
+        elements.append(Spacer(1, 0.15 * inch))
+
+        hdr_style = ParagraphStyle(
+            'AgentTblHdr', fontSize=9, fontName='Helvetica-Bold',
+            textColor=colors.white, leading=12,
+        )
+        cell_style = self.styles['TableCell']
+
+        for key, label, fg_hex, bg_hex in agents_present:
+            agent_issues = by_agent[key]
+            fg = colors.HexColor(fg_hex)
+            bg = colors.HexColor(bg_hex)
+
+            # Coloured section badge
+            elements.append(KeepTogether([
+                self._section_badge(label, len(agent_issues), fg_hex),
+                Spacer(1, 0.06 * inch),
+            ]))
+
+            # Summary table
+            table_rows = [[
+                Paragraph('#', hdr_style),
+                Paragraph('Severity', hdr_style),
+                Paragraph('File', hdr_style),
+                Paragraph('Line', hdr_style),
+                Paragraph('Issue', hdr_style),
+                Paragraph('Verified', hdr_style),
+            ]]
+
+            SEV_HEX = {
+                'CRITICAL': '#B91C1C',
+                'HIGH':     '#C2410C',
+                'MEDIUM':   '#92400E',
+                'LOW':      '#166534',
+            }
+
+            for idx, issue in enumerate(agent_issues[:25], 1):
+                sev   = issue.get('severity', '')
+                fp    = Path(issue.get('file_path', '')).name or issue.get('file', '') or '—'
+                ln    = str(issue.get('line_number', issue.get('line', '')) or '—')
+                title = (issue.get('title') or issue.get('type') or 'Unknown')[:50]
+                ver   = (issue.get('verification_status') or '—').replace('_', ' ').title()
+                sev_hex = SEV_HEX.get(sev, '#6B7280')
+
+                table_rows.append([
+                    Paragraph(str(idx), cell_style),
+                    Paragraph(
+                        f'<font color="{sev_hex}"><b>{_esc(sev)}</b></font>',
+                        ParagraphStyle('SevCell', fontSize=8, fontName='Helvetica-Bold', leading=11)
+                    ),
+                    Paragraph(_esc(str(fp)), self.styles['TableCellMono']),
+                    Paragraph(ln, cell_style),
+                    Paragraph(_esc(title), cell_style),
+                    Paragraph(_esc(ver), cell_style),
+                ])
+
+            t = Table(
+                table_rows,
+                colWidths=[0.3*inch, 0.8*inch, 1.5*inch, 0.4*inch, 2.9*inch, 0.9*inch],
+            )
+            style_cmds = [
+                ('BACKGROUND',    (0, 0), (-1, 0),  fg),
+                ('TEXTCOLOR',     (0, 0), (-1, 0),  colors.white),
+                ('FONTNAME',      (0, 0), (-1, 0),  'Helvetica-Bold'),
+                ('FONTSIZE',      (0, 0), (-1, 0),  9),
+                ('TOPPADDING',    (0, 0), (-1, 0),  8),
+                ('BOTTOMPADDING', (0, 0), (-1, 0),  8),
+                ('LEFTPADDING',   (0, 0), (-1, -1), 8),
+                ('FONTSIZE',      (0, 1), (-1, -1), 8),
+                ('TOPPADDING',    (0, 1), (-1, -1), 6),
+                ('BOTTOMPADDING', (0, 1), (-1, -1), 6),
+                ('GRID',          (0, 0), (-1, -1), 0.4, DIVIDER),
+                ('ROWBACKGROUNDS', (0, 1), (-1, -1), [bg, BG_LIGHT]),
+                ('ROUNDEDCORNERS', [4, 4, 4, 4]),
+            ]
+            t.setStyle(TableStyle(style_cmds))
+            elements.append(t)
+
+            if len(agent_issues) > 25:
+                elements.append(Paragraph(
+                    f'… and {len(agent_issues) - 25} more {label} issues (see full issues section)',
+                    self.styles['BodyMuted']
+                ))
+
+            elements.append(Spacer(1, 0.2 * inch))
+
+        return elements
 
     # ═══════════════════════════════════════════════════════
     #  CRITICAL ISSUES

@@ -9,48 +9,85 @@ Always read these before making substantial changes:
 
 If instructions conflict, prefer the latest explicit user request.
 
+---
+
+## MANDATORY PLUGIN WORKFLOW
+
+These rules are **not optional** — invoke the relevant skill via the Skill tool before doing the work described.
+
+### Every request — run first:
+1. **`claude-mem:mem-search`** — search memory for prior work on this topic before touching anything.
+2. Read `project.md` if the change touches the pipeline, agents, DB schema, or API surface.
+
+### Then, based on request type:
+
+| Request type | Required skills (in order) |
+|---|---|
+| Small/medium feature or change | `claude-mem:mem-search` → `superpowers:brainstorming` → `superpowers:writing-plans` → implement → `superpowers:verification-before-completion` |
+| Large feature (new page, new agent, auth) | `claude-mem:mem-search` → `superpowers:brainstorming` → `claude-mem:make-plan` → `claude-mem:do` → `superpowers:verification-before-completion` |
+| Bug fix / unexpected behavior | `claude-mem:mem-search` → `superpowers:systematic-debugging` → fix → `superpowers:verification-before-completion` |
+| Any UI / frontend / styling change | `claude-mem:mem-search` → `ui-ux-pro-max:ui-ux-pro-max` → `superpowers:writing-plans` → implement → `superpowers:verification-before-completion` |
+| 2+ independent tasks at once | `superpowers:dispatching-parallel-agents` |
+| Code review feedback received | `superpowers:receiving-code-review` before implementing anything |
+| About to mark work done / claim fix | `superpowers:verification-before-completion` — **always, no exceptions** |
+| Completing a feature branch | `superpowers:finishing-a-development-branch` |
+
+### After every change:
+- If architecture changed → update `project.md` diagrams (see Documentation Discipline below).
+- If the approach was non-obvious or something surprised you → save a memory entry.
+
+---
+
 ## Project Expectations
 
 - Keep pipeline semantics accurate in code and UI.
-- Preserve dark and light mode parity for all major views.
+- Preserve dark-mode visual parity for all major views.
 - Keep architecture docs updated when flow or agent responsibilities change.
 - Prefer minimal, targeted changes over broad rewrites.
 
+---
+
 ## Pipeline Semantics
 
-Represent the runtime flow as:
+Runtime flow:
 
-setup/context -> dependency audit -> parallel specialist analysis -> orchestrator -> verify -> review -> report
+```
+setup/context → dependency audit → parallel specialist analysis → orchestrator → verify → review → report
+```
 
-Specialist agents run in parallel:
-- Security
-- Quality
-- Performance
-- Coverage
+Specialist agents (run in parallel): Security · Quality · Performance · Coverage
 
-Orchestrator responsibilities:
-- cross-agent deduplication
-- conflict handling
-- priority scoring
+**Orchestrator**: cross-agent deduplication, conflict handling, priority scoring
+**Verification**: confirmed / likely / uncertain / false_positive classification with confidence
+**Review**: health score 0–100, grade A–F, top fixes — excludes false_positives, weights by confidence
 
-Verification responsibilities:
-- issue correctness classification (confirmed, likely, uncertain, false_positive)
-- evidence capture for verification decisions
-- confidence assignment for downstream review/reporting
-
-Review responsibilities:
-- executive summary, grade, health score, hotspots, top fixes
-- verification-aware scoring (exclude false positives, weight by confidence)
+---
 
 ## UI Quality Bar
 
-For frontend work:
+Required for all frontend changes — use `ui-ux-pro-max:ui-ux-pro-max` first:
 
-- Maintain visual consistency across desktop/tablet/mobile.
-- Ensure readability and contrast in both themes.
-- Use token-driven styling; avoid one-off inline color values.
-- Keep motion subtle; respect reduced-motion preference.
-- Ensure loading/running indicators animate only in running states.
+- Design system: **"Deep Space Professional"** — `bg: #070B14`, `accent: #6366F1`, CSS vars in `App.css`
+- Dark-only. No theme toggle.
+- Token-driven styling only — no one-off inline color values.
+- Visual consistency across desktop / tablet / mobile.
+- Motion subtle; respect `prefers-reduced-motion`.
+- Loading/running indicators animate only in running states.
+- Stack: React + Vite, no Tailwind, no shadcn.
+
+### Animation — framer-motion (required)
+
+`framer-motion` is installed (`^12.38.0`). All React UI transitions and animations **must** use it.
+
+Rules:
+1. **Always use framer-motion** for enter/exit transitions, layout shifts, and state-driven animations — no raw CSS `transition` for interactive motion.
+2. **Reduced-motion first** — wrap app or animated subtrees in `<MotionConfig reducedMotion="user">`, or gate individual animations with `useReducedMotion()`. Never animate when the user has requested reduced motion.
+3. **Shared variants** — define reusable `variants` objects in `frontend/src/lib/motionVariants.js` (e.g. `fadeIn`, `slideUp`, `staggerContainer`). Do not write one-off inline variant objects per component.
+4. **Purposeful motion** — every animation must communicate state change, hierarchy, or feedback. Decorative-only animations are not allowed.
+5. **Duration discipline** — enter ≤ 300 ms, exit ≤ 200 ms, stagger children ≤ 50 ms apart. Use `spring` for interactive elements, `tween` (ease-out) for page-level transitions.
+6. **`AnimatePresence`** — required for any conditionally-rendered element that should animate out.
+
+---
 
 ## Documentation Discipline
 
@@ -94,19 +131,37 @@ When major logic or architecture changes are made:
 - New LLM call site → update LLM Integration Points
 - New frontend page or major component → update Frontend Component Hierarchy
 
-## Plugins & Skills
+---
 
-Installed plugins: **superpowers**, **claude-mem**, **ui-ux-pro-max**.
+## Plugin Reference
 
-See `skills.md` for the full per-scenario skill selection guide.
+Installed: **superpowers** · **claude-mem** · **ui-ux-pro-max**
 
-Quick reference:
-- Before any creative/feature work → `superpowers:brainstorming`
-- Before any bugfix → `superpowers:systematic-debugging`
-- Before claiming done → `superpowers:verification-before-completion`
-- UI/frontend work → `ui-ux-pro-max:ui-ux-pro-max`
-- Cross-session context → `claude-mem:mem-search`
-- Multi-step plans → `claude-mem:make-plan` → `claude-mem:do`
+See `skills.md` for the full per-scenario guide.
+
+### superpowers
+- `superpowers:brainstorming` — explore requirements before building anything new
+- `superpowers:writing-plans` — write a focused plan for small/medium changes (current session, sequential)
+- `superpowers:executing-plans` — execute a written plan with human review checkpoints between phases
+- `superpowers:systematic-debugging` — diagnose bugs before proposing fixes
+- `superpowers:verification-before-completion` — run and confirm output before claiming done
+- `superpowers:receiving-code-review` — process feedback rigorously before implementing
+- `superpowers:requesting-code-review` — verify work before merging
+- `superpowers:finishing-a-development-branch` — structured options for merge/PR/cleanup
+- `superpowers:dispatching-parallel-agents` — split 2+ independent tasks across agents
+- `superpowers:test-driven-development` — write tests before implementation code
+
+### claude-mem
+- `claude-mem:mem-search` — **always run first** to find prior solutions
+- `claude-mem:make-plan` — phased plan with documentation discovery
+- `claude-mem:do` — execute a plan made by `make-plan`
+- `claude-mem:smart-explore` — token-efficient AST-based codebase search
+- `claude-mem:timeline-report` — full project history narrative
+
+### ui-ux-pro-max
+- `ui-ux-pro-max:ui-ux-pro-max` — **required for all UI work** — covers design, layout, color, typography, component patterns, accessibility, animation, responsiveness
+
+---
 
 ## Prompting Pattern for Large Changes
 

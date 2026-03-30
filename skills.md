@@ -20,10 +20,9 @@ Reference for Claude Code skill usage in this project.
 
 | Situation | Skill |
 |-----------|-------|
-| Adding a new agent (security/quality/etc.) | `superpowers:brainstorming` → then `superpowers:writing-plans` |
-| Adding a new API endpoint group | `superpowers:writing-plans` |
-| Major frontend page or flow | `superpowers:brainstorming` → `ui-ux-pro-max:ui-ux-pro-max` |
-| Executing a written plan | `superpowers:executing-plans` |
+| Small/medium change or feature | `superpowers:brainstorming` → `superpowers:writing-plans` → implement |
+| Large feature (new agent, new page, auth) | `superpowers:brainstorming` → `claude-mem:make-plan` → `claude-mem:do` |
+| Major frontend page or flow | `superpowers:brainstorming` → `ui-ux-pro-max:ui-ux-pro-max` → `superpowers:writing-plans` |
 | 2+ independent tasks at once | `superpowers:dispatching-parallel-agents` |
 
 ### Development
@@ -68,6 +67,14 @@ When modifying the analysis pipeline:
 - Stack context: **React + Vite + CSS vars** (no Tailwind, no shadcn)
 - Design system: "Deep Space Professional" — `bg: #070B14`, `accent: #6366F1`
 - Always check dark-mode parity after UI changes
+
+#### Animations — framer-motion
+- `framer-motion ^12.38.0` is the project animation library — use it for all React transitions.
+- Shared variants live in `frontend/src/lib/motionVariants.js` — reuse, don't duplicate.
+- Wrap animated sections with `<MotionConfig reducedMotion="user">` or use `useReducedMotion()`.
+- Durations: enter ≤ 300 ms · exit ≤ 200 ms · stagger ≤ 50 ms. `spring` for interactive, `tween ease-out` for page transitions.
+- Use `<AnimatePresence>` for any element that conditionally mounts/unmounts.
+- See CLAUDE.md §Animation — framer-motion for the full ruleset.
 
 ### Backend (FastAPI + SQLAlchemy async)
 - New endpoints → add to `app.py` + update API Surface diagram in `project.md`
