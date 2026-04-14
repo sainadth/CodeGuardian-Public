@@ -126,6 +126,35 @@
   33%     { transform: translate(-30px,25px); }
   66%     { transform: translate(25px,-18px); }
 }
+@keyframes orb-float-3 {
+  0%,100% { transform: translate(0,0) scale(1); }
+  40%     { transform: translate(20px,30px) scale(1.08); }
+  75%     { transform: translate(-35px,-15px) scale(0.94); }
+}
+@keyframes marquee-left {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+@keyframes marquee-right {
+  from { transform: translateX(-50%); }
+  to   { transform: translateX(0); }
+}
+@keyframes arrow-glow {
+  0%,100% { box-shadow: 0 0 0 0 rgba(255,107,43,0); }
+  50%     { box-shadow: 0 0 0 8px rgba(255,107,43,0.25); }
+}
+@keyframes shimmer-sweep {
+  0%   { transform: translateX(-100%) skewX(-20deg); }
+  100% { transform: translateX(250%)  skewX(-20deg); }
+}
+@keyframes typewriter-cursor {
+  0%,100% { opacity: 1; }
+  50%     { opacity: 0; }
+}
+@keyframes draw-ring {
+  from { stroke-dashoffset: 126; }
+  to   { stroke-dashoffset: 0; }
+}
 @keyframes shimmer-in {
   0%   { transform: translateX(-100%) skewX(-20deg); }
   100% { transform: translateX(250%)  skewX(-20deg); }
@@ -1156,6 +1185,16 @@ h1,h2,h3,h4,h5,h6 { line-height: 1.2; color: var(--text); font-weight: 700; }
 .api-key-value {
   font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; flex: 1;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--cyan);
+}
+
+/* ── Reduced-motion guards for new keyframes ─────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track-left,
+  .marquee-track-right  { animation: none; }
+  .synthesis-arrow      { animation: none; }
+  .cta-section .card::after { animation: none; }
+  .particle             { animation: none; }
+  .hero-orb-3           { animation: none; }
 }
 
 /* ══════════════════════════════════════════════════════════════
