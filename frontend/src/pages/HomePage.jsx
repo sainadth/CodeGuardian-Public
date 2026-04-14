@@ -207,8 +207,6 @@ function TypewriterHeadline() {
     <motion.h1
       className="hero-title-typewriter"
       variants={STAGGER_CONTAINER}
-      initial="initial"
-      animate="animate"
     >
       {HEADLINE_CHARS.map((ch, i) => (
         <motion.span
@@ -269,7 +267,9 @@ function HomePage() {
               7-Agent AI Pipeline
             </motion.div>
 
-            <TypewriterHeadline />
+            <motion.div variants={STAGGER_ITEM}>
+              <TypewriterHeadline />
+            </motion.div>
 
             <motion.p className="hero-subtitle" variants={STAGGER_ITEM}>
               AI-Powered Code Review &amp; Security Analysis
