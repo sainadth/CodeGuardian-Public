@@ -117,7 +117,7 @@ class SecurityAgent(BaseAgent):
                 cwe_id=raw.get("cwe_id"),
                 rule_id=raw.get("rule_id") or raw.get("type"),
             )
-            if self.use_llm and self.llm_client and issue.severity in ("CRITICAL", "HIGH"):
+            if self.use_llm and self.llm_client and issue.severity in ("CRITICAL", "HIGH", "MEDIUM"):
                 try:
                     issue.explanation = self._generate_explanation(issue)
                     issue.fix_suggestion = self._suggest_fix(issue)
@@ -135,14 +135,14 @@ Type: {issue.type}  Severity: {issue.severity}  CWE: {issue.cwe_id or "N/A"}
 Code: {issue.code_snippet}
 Message: {issue.tool_message}
 Provide: 1) What is wrong  2) Why dangerous  3) How to fix. Under 120 words."""
-        return self.llm_client.generate(prompt, max_tokens=300)
+        return self.llm_client.generate(prompt, max_tokens=300, purpose="security_explain")
 
     def _suggest_fix(self, issue: Issue) -> str:
         prompt = f"""Provide a secure code fix for:
 {issue.code_snippet}
 Issue: {issue.tool_message}
 Provide ONLY the fixed code snippet:"""
-        resp = self.llm_client.generate(prompt, max_tokens=200)
+        resp = self.llm_client.generate(prompt, max_tokens=200, purpose="security_fix")
         if "```" in resp:
             parts = resp.split("```")
             if len(parts) >= 2:
@@ -161,7 +161,7 @@ Provide ONLY the fixed code snippet:"""
 Issue: {issue.type}  Severity: {issue.severity}
 Project: {project_type}  Data: {data_sensitivity}
 Answer: UPGRADE, DOWNGRADE, or KEEP. One word then one sentence."""
-        resp = self.llm_client.generate(prompt, max_tokens=100)
+        resp = self.llm_client.generate(prompt, max_tokens=100, purpose="security_severity")
         return self._parse_severity_adjustment(resp, str(issue.severity))
 
     @staticmethod

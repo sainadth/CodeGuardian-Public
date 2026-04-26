@@ -23,6 +23,7 @@ from utils.github_utils import GitHubRepoAnalyzer
 from utils.report_generator import ReportGenerator
 from utils.language_detector import LanguageDetector
 from llm.groq_client import GroqClient
+from llm.llm_tracer import TracedLLMClient, set_trace_job_id
 
 
 def apply_step_update(wf: dict, step_id: str, kwargs: dict):
@@ -268,7 +269,7 @@ class AnalysisRunner:
             "deps",
             status="completed",
             detail=f"{len(dep_issues)} findings" if dep_issues else "No issues found",
-            issues=len(dep_issues),
+            issues_found=len(dep_issues),
         )
         self.job["progress"] = 20
         self._dep_issues = dep_issues
@@ -285,10 +286,12 @@ class AnalysisRunner:
     ) -> Tuple[List, Dict[str, int], List]:
         """Run all 4 agents in parallel across all files."""
         try:
-            self.llm_client = (
+            raw_client = (
                 GroqClient(api_key=self.groq_api_key)
                 if self.groq_api_key else GroqClient()
             )
+            self.llm_client = TracedLLMClient(raw_client)
+            set_trace_job_id(self.job_id)
         except Exception as e:
             print(f"  LLM unavailable, continuing with static analysis only: {e}")
             self.llm_client = None
@@ -321,22 +324,39 @@ class AnalysisRunner:
         self.job["progress"] = 25
 
         def run_agent(step_id: str, label: str, agent) -> list:
+            start_t = time.time()
+            print(f"  [{label}] started at t={start_t:.3f}")
             issues = []
             for idx, fp in enumerate(source_files):
                 try:
                     r = agent.analyze(fp, context_dict)
                     if r and r.get("issues"):
                         issues.extend(r["issues"])
+                        # Push live counts immediately when new issues are found
+                        with lock:
+                            agent_issue_lists[step_id] = list(issues)
+                            partial_all = [
+                                i for lst in agent_issue_lists.values() for i in lst
+                            ]
+                            self._update_partial_results(
+                                partial_all, total_files, lang_stats, agent_issue_lists
+                            )
+                            self._update_step(
+                                step_id,
+                                detail=f"{idx + 1}/{total_files} files · {len(issues)} found",
+                                issues_found=len(issues),
+                            )
                 except Exception as e:
                     print(f"  {label} error on {Path(fp).name}: {e}")
+            elapsed = time.time() - start_t
+            print(f"  [{label}] complete: {len(issues)} issues in {elapsed:.1f}s")
             with lock:
                 agent_issue_lists[step_id] = issues
                 self._update_step(
                     step_id, status="completed",
                     detail=f"{len(issues)} issues found",
-                    issues=len(issues),
+                    issues_found=len(issues),
                 )
-            print(f"  {label} complete: {len(issues)} issues")
             return issues
 
         completed_count = 0
@@ -495,7 +515,7 @@ class AnalysisRunner:
         self._update_step(
             "aggregate", status="completed",
             detail=f"{len(ranked_issues)} total issues across {total_files} files",
-            issues=len(ranked_issues),
+            issues_found=len(ranked_issues),
         )
 
         self._update_step("generate", status="running", detail="Building report...")
@@ -514,9 +534,21 @@ class AnalysisRunner:
         report_path = Path("reports") / f"{self.job_id}_report.json"
         report_path.parent.mkdir(exist_ok=True)
         report_data = report_gen.generate_json_report()
+
+        # Verification counters must be persisted in the JSON report so
+        # downstream PDF generation can render verification details.
+        ver_counts = {
+            "confirmed":     sum(1 for i in ranked_issues if i.verification_status == "confirmed"),
+            "likely":        sum(1 for i in ranked_issues if i.verification_status == "likely"),
+            "uncertain":     sum(1 for i in ranked_issues if i.verification_status == "uncertain"),
+            "false_positive": sum(1 for i in ranked_issues if i.verification_status == "false_positive"),
+        }
+
         report_data.setdefault("summary", {})["files_analyzed"] = total_files
         report_data["summary"]["languages"] = lang_stats
+        report_data["summary"]["verification"] = ver_counts
         report_data["review"] = review_data
+
         with open(report_path, "w", encoding="utf-8") as f:
             json.dump(report_data, f, indent=2)
 
@@ -528,14 +560,6 @@ class AnalysisRunner:
         self.job["current_step"] = "Analysis complete"
         self.job["workflow"]["current_file"] = ""
         summary = report_data.get("summary", {})
-        # Verification counters
-        ver_counts = {
-            "confirmed":     sum(1 for i in ranked_issues if i.verification_status == "confirmed"),
-            "likely":        sum(1 for i in ranked_issues if i.verification_status == "likely"),
-            "uncertain":     sum(1 for i in ranked_issues if i.verification_status == "uncertain"),
-            "false_positive": sum(1 for i in ranked_issues if i.verification_status == "false_positive"),
-        }
-        report_data.setdefault("summary", {})["verification"] = ver_counts
 
         self.job["results"] = {
             "total_issues": summary.get("total_issues", len(ranked_issues)),
@@ -563,7 +587,7 @@ class AnalysisRunner:
         lang_stats: Dict[str, Any],
         agent_issue_lists: Dict[str, list],
     ):
-        """Push partial results so the frontend agent cards update live."""
+        """Push partial results so the frontend can display issues live."""
         sev_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
         for iss in all_issues:
             s = str(iss.severity if hasattr(iss, "severity")
@@ -571,12 +595,15 @@ class AnalysisRunner:
             if s.lower() in sev_counts:
                 sev_counts[s.lower()] += 1
 
+        report_gen = ReportGenerator(self.target_path)
+        ui_issues = [report_gen._to_ui_issue(iss) for iss in all_issues]
+
         self.job["results"] = {
             "total_issues": len(all_issues),
             **sev_counts,
             "files_analyzed": total_files,
             "languages": lang_stats,
             "by_agent": {k: len(v) for k, v in agent_issue_lists.items()},
-            "issues": [],
+            "issues": ui_issues,
             "suggestions": [],
         }

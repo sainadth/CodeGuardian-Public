@@ -162,8 +162,8 @@ class VerificationAgent:
             code_snippet=(issue.code_snippet or "")[:400],
         )
         try:
-            response = self.llm_client.analyze_code(
-                code="", language="json", prompt=prompt
+            response = self.llm_client.generate(
+                prompt, max_tokens=200, purpose="verify_issue"
             )
             text = response if isinstance(response, str) else str(response)
             m = re.search(r"\{.*\}", text, re.DOTALL)

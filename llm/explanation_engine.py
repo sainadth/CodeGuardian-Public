@@ -24,16 +24,17 @@ class ExplanationEngine:
         """Generate comprehensive explanation for an issue"""
         
         prompt = self._build_explanation_prompt(issue)
-        return self.llm.generate(prompt, max_tokens=400)
+        return self.llm.generate(prompt, max_tokens=400, purpose="explain_issue")
     
     def suggest_fix(self, issue: Issue, context: Optional[Any] = None) -> str:
-        """Generate code fix suggestion"""
-        
+        """Return a 1-2 sentence human-readable fix recommendation."""
         prompt = self._build_fix_prompt(issue)
-        response = self.llm.generate(prompt, max_tokens=300)
-        
-        # Extract code if wrapped in markdown
-        return self._extract_code(response)
+        return self.llm.generate(prompt, max_tokens=200, purpose="suggest_fix").strip()
+
+    def suggest_code_fix(self, issue: Issue, context: Optional[Any] = None) -> str:
+        """Return a concrete code-level change snippet."""
+        prompt = self._build_code_fix_prompt(issue)
+        return self._extract_code(self.llm.generate(prompt, max_tokens=300, purpose="suggest_code_fix"))
     
     def suggest_learning_resources(self, issue: Issue) -> list:
         """Suggest learning resources for this issue type"""
@@ -70,7 +71,7 @@ class ExplanationEngine:
         """Adjust severity based on project context"""
         
         prompt = self._build_severity_prompt(issue, context)
-        response = self.llm.generate(prompt, max_tokens=150)
+        response = self.llm.generate(prompt, max_tokens=150, purpose="assess_severity")
         
         return self._parse_severity_adjustment(response, issue.severity)
     
@@ -97,18 +98,30 @@ Provide:
 Keep response under 200 words, clear and actionable."""
     
     def _build_fix_prompt(self, issue: Issue) -> str:
-        """Build prompt for fix suggestion"""
-        
-        return f"""Generate a secure code fix for this vulnerability:
+        """Build prompt for a human-readable fix recommendation."""
+        return f"""You are a code quality expert. In 1-2 concise sentences, give a specific actionable fix for this issue.
+Do NOT write code. Write a clear English recommendation only.
 
-Vulnerable Code:
+Issue type: {issue.type}
+Message: {issue.tool_message}
+Code:
 ```
 {issue.code_snippet}
 ```
 
-Issue: {issue.tool_message}
+Recommendation (1-2 sentences, specific to this issue):"""
 
-Provide the corrected code snippet only. No explanations, just the fixed code."""
+    def _build_code_fix_prompt(self, issue: Issue) -> str:
+        """Build prompt for a concrete code-change snippet."""
+        return f"""Generate a before/after code fix for this issue.
+
+Issue: {issue.tool_message}
+Code:
+```
+{issue.code_snippet}
+```
+
+Output ONLY a short before/after snippet (max 8 lines). No prose, just code."""
     
     def _build_severity_prompt(
         self, 

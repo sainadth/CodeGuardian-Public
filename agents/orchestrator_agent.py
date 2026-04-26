@@ -201,10 +201,8 @@ class OrchestratorAgent:
             project_type=project_type, data_sensitivity=data_sensitivity,
         )
         try:
-            response = self.llm_client.analyze_code(
-                code="",
-                language="json",
-                prompt=prompt,
+            response = self.llm_client.generate(
+                prompt, max_tokens=200, purpose="orchestrator_debate"
             )
             text = response if isinstance(response, str) else str(response)
             # Extract JSON from response

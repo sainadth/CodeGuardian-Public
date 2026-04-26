@@ -158,7 +158,7 @@ class ReviewAgent:
             false_positive=vc.get("false_positive", 0),
         )
 
-        response = self.llm_client.analyze_code(code="", language="json", prompt=prompt)
+        response = self.llm_client.generate(prompt, max_tokens=800, purpose="review_generate")
         text = response if isinstance(response, str) else str(response)
         m = re.search(r'\{.*\}', text, re.DOTALL)
         if m:
