@@ -116,7 +116,7 @@ class BaseAgent(ABC):
         return result
 
     def _enhance_with_llm(self, issue: Issue, context: Any = None) -> None:
-        """Enhance an issue with LLM explanation and fix suggestion."""
+        """Enhance an issue with LLM explanation, fix suggestion, and code change."""
         if not self.explanation_engine:
             return
         try:
@@ -126,6 +126,9 @@ class BaseAgent(ABC):
             fix = self.explanation_engine.suggest_fix(issue)
             if fix:
                 issue.fix_suggestion = fix
+            code_fix = self.explanation_engine.suggest_code_fix(issue)
+            if code_fix:
+                issue.ai_code_change = code_fix
         except Exception as e:
             self.log(f"LLM enhancement failed: {e}", "WARNING")
 

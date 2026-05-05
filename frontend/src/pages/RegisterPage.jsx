@@ -1,6 +1,9 @@
 import React, { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Shield, Github, Mail, Lock, User, AlertCircle, Loader } from 'lucide-react'
+import { Github, Mail, Lock, User, AlertCircle, Loader } from 'lucide-react'
+import Logo from '../components/Logo'
+import { motion, AnimatePresence } from 'framer-motion'
+import { PAGE_TRANSITION, SLIDE_UP, FADE_IN } from '../lib/motionVariants'
 import { useAuth } from '../contexts/AuthContext'
 
 export default function RegisterPage() {
@@ -32,20 +35,40 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="auth-page">
-      <div className="auth-card card">
+    <motion.div
+      className="auth-page"
+      variants={PAGE_TRANSITION}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+    >
+      <motion.div
+        className="auth-card card"
+        variants={SLIDE_UP}
+        initial="initial"
+        animate="animate"
+      >
         <div className="auth-header">
-          <Shield size={36} className="auth-logo" />
+          <Logo size="auth" />
           <h1>Create account</h1>
           <p>Start analyzing your code for free</p>
         </div>
 
-        {error && (
-          <div className="alert alert-error">
-            <AlertCircle size={18} />
-            {error}
-          </div>
-        )}
+        <AnimatePresence>
+          {error && (
+            <motion.div
+              key="reg-error"
+              className="alert alert-error"
+              variants={FADE_IN}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+            >
+              <AlertCircle size={18} />
+              {error}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <form onSubmit={handleSubmit} className="auth-form">
           <div className="form-group">
@@ -127,7 +150,7 @@ export default function RegisterPage() {
         <p className="auth-footer">
           Already have an account? <Link to="/login">Sign in</Link>
         </p>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   )
 }

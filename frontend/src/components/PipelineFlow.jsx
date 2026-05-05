@@ -229,7 +229,7 @@ function PipelineNode({ data }) {
 const nodeTypes = { pipeline: PipelineNode }
 
 /* ── Auto-zoom controller: centers on the running node ─────── */
-function FlowController({ steps, followActive }) {
+function FlowController({ steps, followActive, isProgrammaticMove }) {
   const { fitView, getNode, setCenter } = useReactFlow()
   const prevFocusKey = useRef(null)
   const hasFocused   = useRef(false)
@@ -237,15 +237,36 @@ function FlowController({ steps, followActive }) {
   useEffect(() => {
     if (!followActive) return
     const running = steps.find(s => s.status === 'running')
-    if (!running) return
 
-    const isParallel = PARALLEL_AGENTS.has(running.id)
-    const focusKey   = isParallel ? '__parallel__' : running.id
+    // Fallback: when polling misses very short "running" windows,
+    // focus the most recently active step (by finished/started timestamp).
+    let targetStep = running
+    let focusKey
+    let isParallel
+
+    if (targetStep) {
+      isParallel = PARALLEL_AGENTS.has(targetStep.id)
+      focusKey = isParallel ? '__parallel__' : targetStep.id
+    } else {
+      const recent = [...steps]
+        .filter(s => (s.started_at != null) || (s.finished_at != null))
+        .sort((a, b) => {
+          const aTs = Number(a.finished_at ?? a.started_at ?? 0)
+          const bTs = Number(b.finished_at ?? b.started_at ?? 0)
+          return bTs - aTs
+        })[0]
+
+      if (!recent) return
+      targetStep = recent
+      isParallel = PARALLEL_AGENTS.has(targetStep.id)
+      const activityTs = Number(targetStep.finished_at ?? targetStep.started_at ?? 0)
+      focusKey = isParallel ? `__parallel__:${activityTs}` : `${targetStep.id}:${activityTs}`
+    }
 
     if (focusKey === prevFocusKey.current) return
     prevFocusKey.current = focusKey
 
-    const delay = hasFocused.current ? 150 : 420
+    const delay = hasFocused.current ? 100 : 280
     hasFocused.current = true
 
     if (isParallel) {
@@ -253,23 +274,28 @@ function FlowController({ steps, followActive }) {
       const nodeIds = steps
         .filter(s => PARALLEL_AGENTS.has(s.id))
         .map(s => ({ id: s.id }))
+      // Flag as programmatic so onMoveStart doesn't pause follow mode
+      isProgrammaticMove.current = true
       setTimeout(() => {
         fitView({ nodes: nodeIds, duration: 700, padding: 0.32, maxZoom: 1.0 })
+        setTimeout(() => { isProgrammaticMove.current = false }, 800)
       }, delay)
     } else {
       // Use getNode + setCenter — avoids fitView's silent failure when
       // node dimensions are not yet measured (single-node bounds = zero → no-op).
       // getNode returns position from state (always available after init).
-      const targetId = running.id
+      const targetId = targetStep.id
+      isProgrammaticMove.current = true
       setTimeout(() => {
         const node = getNode(targetId)
-        if (!node) return
+        if (!node) { isProgrammaticMove.current = false; return }
         const cx = node.position.x + (node.width  ?? 195) / 2
         const cy = node.position.y + (node.height ?? 60)  / 2
         setCenter(cx, cy, { zoom: 1.25, duration: 700 })
+        setTimeout(() => { isProgrammaticMove.current = false }, 800)
       }, delay)
     }
-  }, [steps, fitView, getNode, setCenter, followActive])
+  }, [steps, fitView, getNode, setCenter, followActive, isProgrammaticMove])
 
   return null
 }
@@ -299,13 +325,20 @@ function PipelineFlow({ workflow, progress }) {
   /* ── Follow toggle state ── */
   const [followActive, setFollowActive] = useState(true)
   const pauseTimer = useRef(null)
+  /* Ref shared with FlowController — true while a programmatic camera move is
+     in flight so onMoveStart doesn't disable follow mode for its own moves. */
+  const isProgrammaticMove = useRef(false)
 
-  /* Pause follow on user pan; auto-resume after 30s */
-  const handleMoveStart = useCallback(() => {
+  /* Pause follow only on user-initiated pan/zoom; auto-resume after 30s */
+  const handleMoveStart = useCallback((event) => {
+    // React Flow passes null for internal/programmatic camera moves.
+    if (!event || isProgrammaticMove.current) return
     setFollowActive(false)
     clearTimeout(pauseTimer.current)
     pauseTimer.current = setTimeout(() => setFollowActive(true), 30_000)
   }, [])
+
+  useEffect(() => () => clearTimeout(pauseTimer.current), [])
 
   useEffect(() => {
     if (!steps.length) return
@@ -427,7 +460,7 @@ function PipelineFlow({ workflow, progress }) {
           proOptions={{ hideAttribution: true }}
           onMoveStart={handleMoveStart}
         >
-          <FlowController steps={steps} followActive={followActive} />
+          <FlowController steps={steps} followActive={followActive} isProgrammaticMove={isProgrammaticMove} />
           <Background
             color="rgba(255,255,255,.022)"
             gap={24}

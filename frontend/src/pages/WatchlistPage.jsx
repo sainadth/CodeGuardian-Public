@@ -5,12 +5,14 @@ import {
   CheckCircle, AlertTriangle, AlertOctagon, Clock, Loader,
 } from 'lucide-react'
 import axios from 'axios'
+import { motion, AnimatePresence } from 'framer-motion'
+import {
+  PAGE_TRANSITION, FADE_IN, SLIDE_UP, STAGGER_CONTAINER, STAGGER_ITEM,
+} from '../lib/motionVariants'
 
 /* ── Status dot colour based on last job issues ─────────────── */
 function statusClass(repo) {
   if (!repo.last_job_id) return 'status-ok'
-  // We don't have issue counts on the WatchedRepo record itself;
-  // rely on a naming convention or just show ok for now
   return 'status-ok'
 }
 
@@ -67,7 +69,9 @@ export default function WatchlistPage() {
     try {
       const res = await axios.patch(`/api/watchlist/${id}`, { frequency: freq })
       setRepos(prev => prev.map(r => r.id === id ? res.data : r))
-    } catch { /* silent */ }
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Failed to update frequency')
+    }
   }
 
   const handleRunNow = async (repo) => {
@@ -91,7 +95,13 @@ export default function WatchlistPage() {
   }
 
   return (
-    <div className="watchlist-page">
+    <motion.div
+      className="watchlist-page"
+      variants={PAGE_TRANSITION}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+    >
       <div className="page-header">
         <h1 style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
           <BookMarked size={28} style={{ color: 'var(--accent)' }} />
@@ -102,13 +112,29 @@ export default function WatchlistPage() {
         </p>
       </div>
 
-      {error && (
-        <div className="alert alert-error" style={{ marginBottom: '1rem' }}>
-          <AlertTriangle size={18} />
-          {error}
-          <button onClick={() => setError('')} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--critical)' }}>✕</button>
-        </div>
-      )}
+      {/* Error alert — animates in/out */}
+      <AnimatePresence>
+        {error && (
+          <motion.div
+            key="error"
+            className="alert alert-error"
+            style={{ marginBottom: '1rem' }}
+            variants={SLIDE_UP}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+          >
+            <AlertTriangle size={18} />
+            {error}
+            <button
+              onClick={() => setError('')}
+              style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--critical)' }}
+            >
+              ✕
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* ── Add repo form ──────────────────────────────────────── */}
       <form className="add-repo-form" onSubmit={handleAdd}>
@@ -146,93 +172,124 @@ export default function WatchlistPage() {
         </button>
       </form>
 
-      {/* ── Watchlist ──────────────────────────────────────────── */}
-      {loading ? (
-        <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
-          <Loader size={32} className="n8n-spin" style={{ margin: '0 auto 1rem', display: 'block' }} />
-          Loading watchlist…
-        </div>
-      ) : repos.length === 0 ? (
-        <div className="empty-state glass-card">
-          <BookMarked size={48} style={{ color: 'var(--accent)', margin: '0 auto 1rem', display: 'block', opacity: 0.5 }} />
-          <h3>No repos in watchlist</h3>
-          <p style={{ color: 'var(--text-muted)' }}>Add a GitHub repository above to start monitoring it.</p>
-        </div>
-      ) : (
-        <div className="watchlist-list">
-          {repos.map(repo => {
-            const isRunning = runningIds.has(repo.id)
-            return (
-              <div key={repo.id} className="watched-card glass-card" style={{ marginBottom: 0 }}>
-                <div className="watched-card-left">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                    <div className={`watched-status-dot ${statusClass(repo)}`} title="Status" />
-                    <span className="watched-url">{repo.repo_url}</span>
-                    <a
-                      href={repo.repo_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ color: 'var(--text-muted)' }}
-                      onClick={e => e.stopPropagation()}
-                    >
-                      <ExternalLink size={13} />
-                    </a>
-                  </div>
-                  <div className="watched-meta">
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                      <Clock size={12} />
-                      Last scan: {formatDate(repo.last_run_at)}
-                    </span>
-                    {repo.last_job_id && (
-                      <button
-                        onClick={() => navigate(`/results/${repo.last_job_id}`)}
-                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--accent)', fontSize: '0.8rem', padding: 0 }}
+      {/* ── Watchlist content ──────────────────────────────────── */}
+      <AnimatePresence mode="wait">
+        {loading ? (
+          <motion.div
+            key="loading"
+            style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}
+            variants={FADE_IN}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+          >
+            <Loader size={32} className="n8n-spin" style={{ margin: '0 auto 1rem', display: 'block' }} />
+            Loading watchlist…
+          </motion.div>
+        ) : repos.length === 0 ? (
+          <motion.div
+            key="empty"
+            className="empty-state glass-card"
+            variants={SLIDE_UP}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+          >
+            <BookMarked size={48} style={{ color: 'var(--accent)', margin: '0 auto 1rem', display: 'block', opacity: 0.5 }} />
+            <h3>No repos in watchlist</h3>
+            <p style={{ color: 'var(--text-muted)' }}>Add a GitHub repository above to start monitoring it.</p>
+          </motion.div>
+        ) : (
+          <motion.div
+            key="list"
+            className="watchlist-list"
+            variants={STAGGER_CONTAINER}
+            initial="initial"
+            animate="animate"
+          >
+            <AnimatePresence>
+              {repos.map(repo => {
+                const isRunning = runningIds.has(repo.id)
+                return (
+                  <motion.div
+                    key={repo.id}
+                    className="watched-card glass-card"
+                    style={{ marginBottom: 0 }}
+                    variants={STAGGER_ITEM}
+                    exit={{ opacity: 0, x: -24, transition: { duration: 0.18 } }}
+                    layout
+                  >
+                    <div className="watched-card-left">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                        <div className={`watched-status-dot ${statusClass(repo)}`} title="Status" />
+                        <span className="watched-url">{repo.repo_url}</span>
+                        <a
+                          href={repo.repo_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: 'var(--text-muted)' }}
+                          onClick={e => e.stopPropagation()}
+                        >
+                          <ExternalLink size={13} />
+                        </a>
+                      </div>
+                      <div className="watched-meta">
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                          <Clock size={12} />
+                          Last scan: {formatDate(repo.last_run_at)}
+                        </span>
+                        {repo.last_job_id && (
+                          <button
+                            onClick={() => navigate(`/results/${repo.last_job_id}`)}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--accent)', fontSize: '0.8rem', padding: 0 }}
+                          >
+                            View last report →
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="watched-actions">
+                      <select
+                        className="freq-select"
+                        value={repo.frequency}
+                        onChange={e => handleFreqChange(repo.id, e.target.value)}
+                        title="Scan frequency"
                       >
-                        View last report →
+                        <option value="manual">Manual</option>
+                        <option value="daily">Daily</option>
+                        <option value="weekly">Weekly</option>
+                      </select>
+
+                      <button
+                        className="btn btn-primary"
+                        style={{ padding: '0.45rem 0.9rem', fontSize: '0.82rem' }}
+                        onClick={() => handleRunNow(repo)}
+                        disabled={isRunning}
+                        title="Run analysis now"
+                      >
+                        {isRunning
+                          ? <><Loader size={14} className="n8n-spin" /> Running…</>
+                          : <><Play size={14} /> Run Now</>
+                        }
                       </button>
-                    )}
-                  </div>
-                </div>
 
-                <div className="watched-actions">
-                  <select
-                    className="freq-select"
-                    value={repo.frequency}
-                    onChange={e => handleFreqChange(repo.id, e.target.value)}
-                    title="Scan frequency"
-                  >
-                    <option value="manual">Manual</option>
-                    <option value="daily">Daily</option>
-                    <option value="weekly">Weekly</option>
-                  </select>
-
-                  <button
-                    className="btn btn-primary"
-                    style={{ padding: '0.45rem 0.9rem', fontSize: '0.82rem' }}
-                    onClick={() => handleRunNow(repo)}
-                    disabled={isRunning}
-                    title="Run analysis now"
-                  >
-                    {isRunning
-                      ? <><Loader size={14} className="n8n-spin" /> Running…</>
-                      : <><Play size={14} /> Run Now</>
-                    }
-                  </button>
-
-                  <button
-                    className="btn btn-ghost"
-                    style={{ padding: '0.45rem 0.55rem' }}
-                    onClick={() => handleDelete(repo.id)}
-                    title="Remove from watchlist"
-                  >
-                    <Trash2 size={15} style={{ color: 'var(--critical)' }} />
-                  </button>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
-    </div>
+                      <button
+                        className="btn btn-ghost"
+                        style={{ padding: '0.45rem 0.55rem' }}
+                        onClick={() => handleDelete(repo.id)}
+                        title="Remove from watchlist"
+                      >
+                        <Trash2 size={15} style={{ color: 'var(--critical)' }} />
+                      </button>
+                    </div>
+                  </motion.div>
+                )
+              })}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
   )
 }

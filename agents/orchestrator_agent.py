@@ -9,6 +9,13 @@ from typing import List, Set, Dict, Optional
 
 from core.issue import Issue, Severity
 
+# Types that are semantically identical — normalize to the canonical form before dedup.
+_TYPE_ALIASES: Dict[str, str] = {
+    "fixme":      "todo_comment",
+    "fix-me":     "todo_comment",
+    "fix_me":     "todo_comment",
+}
+
 CONTEXT_MULT: Dict[str, float] = {
     "medical_device": 2.0,
     "financial":      1.8,
@@ -110,6 +117,11 @@ class OrchestratorAgent:
     # ── Dedup ─────────────────────────────────────────────────────────────
 
     def _dedup(self, issues: List[Issue]) -> List[Issue]:
+        # Normalize type aliases so semantically identical issues share a dedup key.
+        for issue in issues:
+            canonical = _TYPE_ALIASES.get(str(issue.type).lower())
+            if canonical:
+                issue.type = canonical
         seen: Dict[str, Issue] = {}
         for issue in issues:
             key = f"{issue.file_path}:{issue.line_number}:{issue.type[:30]}"

@@ -185,6 +185,11 @@ h1,h2,h3,h4,h5,h6 { line-height: 1.2; color: var(--text); font-weight: 700; }
 }
 .nav-brand svg { color: var(--accent); filter: drop-shadow(0 0 8px var(--accent-glow-strong)); }
 .nav-brand:hover { opacity: 0.9; }
+/* ── Logo image ──────────────────────────────────────────────── */
+.logo      { display: block; width: auto; flex-shrink: 0; }
+.logo-nav  { height: 32px; }
+.logo-hero { height: 64px; margin: 0 auto 0.4rem; }
+.logo-auth { height: 48px; margin: 0 auto 1.5rem; }
 .nav-links { display: flex; align-items: center; gap: 0.2rem; }
 .nav-link {
   display: flex; align-items: center; gap: 0.4rem;
@@ -515,12 +520,6 @@ h1,h2,h3,h4,h5,h6 { line-height: 1.2; color: var(--text); font-weight: 700; }
   font-weight: 900; letter-spacing: -0.04em; line-height: 1.05;
   display: flex; align-items: center; justify-content: center;
   gap: 0.6rem; flex-wrap: wrap;
-}
-.hero-title .hero-icon {
-  color: var(--accent);
-  filter: drop-shadow(0 0 18px var(--accent-glow-strong));
-  flex-shrink: 0;
-  animation: float 4s ease-in-out infinite;
 }
 .hero-subtitle {
   font-size: 1.2rem; font-weight: 600; color: var(--text-dim);
@@ -1117,7 +1116,6 @@ h1,h2,h3,h4,h5,h6 { line-height: 1.2; color: var(--text); font-weight: 700; }
 .auth-footer   { text-align: center; margin-top: 1.25rem; font-size: 0.875rem; color: var(--text-muted); }
 .auth-footer a { color: var(--accent); }
 .auth-logo     { display: flex; align-items: center; justify-content: center; gap: 0.5rem; margin-bottom: 1.5rem; }
-.auth-logo svg { color: var(--accent); }
 .divider {
   display: flex; align-items: center; gap: 0.65rem;
   margin: 1.25rem 0; color: var(--text-muted); font-size: 0.78rem;
@@ -1454,7 +1452,6 @@ h1,h2,h3,h4,h5,h6 { line-height: 1.2; color: var(--text); font-weight: 700; }
   }
   .hero-orb-1, .hero-orb-2,
   .hero::before,
-  .hero-title .hero-icon,
   .hero-badge,
   .gradient-text,
   .feature-card, .step-card,

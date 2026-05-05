@@ -19,11 +19,16 @@ from db.crud import (
     create_user,
     get_oauth_account,
     get_user_by_email,
+    get_user_by_id,
 )
 
 router = APIRouter(prefix="/api/auth/oauth", tags=["oauth"])
 
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
+# In dev, OAuth callbacks go through the Vite proxy (FRONTEND_URL) so session
+# cookies are consistent — same origin for the initial redirect and the callback.
+# In prod, set OAUTH_CALLBACK_BASE to the public backend URL if needed.
+OAUTH_CALLBACK_BASE = os.getenv("OAUTH_CALLBACK_BASE", FRONTEND_URL)
 
 oauth = OAuth()
 
@@ -71,7 +76,10 @@ async def _get_or_create_oauth_user(
     """Return (User, created_new: bool)."""
     acct = await get_oauth_account(db, provider, str(provider_user_id))
     if acct:
-        return acct.user, False
+        # Use an explicit async query — accessing acct.user directly triggers
+        # lazy loading which raises MissingGreenlet in async SQLAlchemy.
+        user = await get_user_by_id(db, acct.user_id)
+        return user, False
 
     # Try to link to an existing account by email
     user = await get_user_by_email(db, email)
@@ -99,7 +107,7 @@ async def google_login(request: Request):
     if not _google_id:
         from fastapi import HTTPException
         raise HTTPException(status_code=501, detail="Google OAuth not configured")
-    redirect_uri = str(request.url_for("google_callback"))
+    redirect_uri = f"{OAUTH_CALLBACK_BASE}/api/auth/oauth/google/callback"
     return await oauth.google.authorize_redirect(request, redirect_uri)
 
 
@@ -108,6 +116,7 @@ async def google_callback(request: Request, db: AsyncSession = Depends(get_db)):
     try:
         token = await oauth.google.authorize_access_token(request)
     except OAuthError as e:
+        print(f"[OAuth Error - Google]: {e.error} — {e.description}")
         return RedirectResponse(f"{FRONTEND_URL}/login?error=oauth_failed")
 
     userinfo = token.get("userinfo") or {}
@@ -135,7 +144,7 @@ async def github_login(request: Request):
     if not _github_id:
         from fastapi import HTTPException
         raise HTTPException(status_code=501, detail="GitHub OAuth not configured")
-    redirect_uri = str(request.url_for("github_callback"))
+    redirect_uri = f"{OAUTH_CALLBACK_BASE}/api/auth/oauth/github/callback"
     return await oauth.github.authorize_redirect(request, redirect_uri)
 
 
@@ -143,7 +152,8 @@ async def github_login(request: Request):
 async def github_callback(request: Request, db: AsyncSession = Depends(get_db)):
     try:
         token = await oauth.github.authorize_access_token(request)
-    except OAuthError:
+    except OAuthError as e:
+        print(f"[OAuth Error - GitHub]: {e.error} — {e.description}")
         return RedirectResponse(f"{FRONTEND_URL}/login?error=oauth_failed")
 
     resp = await oauth.github.get("user", token=token)

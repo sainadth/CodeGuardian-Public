@@ -2,6 +2,10 @@ import React, { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { Clock, CheckCircle, XCircle, Loader, Trash2, Eye, LogIn, UserPlus } from 'lucide-react'
 import axios from 'axios'
+import { motion, AnimatePresence } from 'framer-motion'
+import {
+  PAGE_TRANSITION, FADE_IN, SLIDE_UP, STAGGER_CONTAINER, STAGGER_ITEM,
+} from '../lib/motionVariants'
 import { useAuth } from '../contexts/AuthContext'
 
 function JobsPage() {
@@ -69,26 +73,49 @@ function JobsPage() {
     }
   }
 
+  /* ── Loading ──────────────────────────────────────────────── */
   if (authLoading || loading) {
     return (
-      <div className="jobs-page">
-        <div className="card text-center">
+      <motion.div
+        className="jobs-page"
+        variants={PAGE_TRANSITION}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+      >
+        <motion.div
+          className="card text-center"
+          variants={FADE_IN}
+          initial="initial"
+          animate="animate"
+        >
           <div className="spinner"></div>
           <p>Loading jobs...</p>
-        </div>
-      </div>
+        </motion.div>
+      </motion.div>
     )
   }
 
-  // Anonymous user — prompt to sign in
+  /* ── Anonymous user ───────────────────────────────────────── */
   if (!user) {
     return (
-      <div className="jobs-page">
+      <motion.div
+        className="jobs-page"
+        variants={PAGE_TRANSITION}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+      >
         <div className="page-header">
           <h1>Analysis Jobs</h1>
           <p>View and manage your analysis history</p>
         </div>
-        <div className="card anon-prompt">
+        <motion.div
+          className="card anon-prompt"
+          variants={SLIDE_UP}
+          initial="initial"
+          animate="animate"
+        >
           <div className="anon-prompt-icon">🔒</div>
           <h2>Sign in to see your jobs</h2>
           <p>
@@ -105,96 +132,121 @@ function JobsPage() {
               Create Account
             </Link>
           </div>
-        </div>
-      </div>
+        </motion.div>
+      </motion.div>
     )
   }
 
+  /* ── Main render ──────────────────────────────────────────── */
   return (
-    <div className="jobs-page">
+    <motion.div
+      className="jobs-page"
+      variants={PAGE_TRANSITION}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+    >
       <div className="page-header">
         <h1>Analysis Jobs</h1>
         <p>View and manage your analysis jobs</p>
       </div>
 
       {jobs.length === 0 ? (
-        <div className="card text-center">
+        <motion.div
+          className="card text-center"
+          variants={SLIDE_UP}
+          initial="initial"
+          animate="animate"
+        >
           <p className="empty-state">No analysis jobs yet</p>
           <button className="btn btn-primary" onClick={() => navigate('/analyze')}>
             Start New Analysis
           </button>
-        </div>
+        </motion.div>
       ) : (
-        <div className="jobs-list">
-          {jobs.map(job => (
-            <div key={job.job_id} className="job-card card">
-              <div className="job-header">
-                <div className="job-status">
-                  {getStatusIcon(job.status)}
+        <motion.div
+          className="jobs-list"
+          variants={STAGGER_CONTAINER}
+          initial="initial"
+          animate="animate"
+        >
+          <AnimatePresence>
+            {jobs.map(job => (
+              <motion.div
+                key={job.job_id}
+                className="job-card card"
+                variants={STAGGER_ITEM}
+                exit={{ opacity: 0, x: -24, transition: { duration: 0.18 } }}
+                layout
+              >
+                <div className="job-header">
+                  <div className="job-status">
+                    {getStatusIcon(job.status)}
+                    <div>
+                      <h3>{job.repo_url || 'Uploaded Files'}</h3>
+                      <p className="job-meta">
+                        Created: {new Date(job.created_at).toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+                  <span className={`status-badge ${getStatusClass(job.status)}`}>
+                    {job.status.toUpperCase()}
+                  </span>
+                </div>
+
+                {job.status === 'running' && (
                   <div>
-                    <h3>{job.repo_url || 'Uploaded Files'}</h3>
-                    <p className="job-meta">
-                      Created: {new Date(job.created_at).toLocaleString()}
-                    </p>
+                    <p className="current-step">{job.current_step}</p>
+                    <div className="progress-bar">
+                      <div className="progress-fill" style={{ width: `${job.progress}%` }}></div>
+                    </div>
+                    <p className="progress-text">{job.progress}% Complete</p>
                   </div>
-                </div>
-                <span className={`status-badge ${getStatusClass(job.status)}`}>
-                  {job.status.toUpperCase()}
-                </span>
-              </div>
-
-              {job.status === 'running' && (
-                <div>
-                  <p className="current-step">{job.current_step}</p>
-                  <div className="progress-bar">
-                    <div className="progress-fill" style={{ width: `${job.progress}%` }}></div>
-                  </div>
-                  <p className="progress-text">{job.progress}% Complete</p>
-                </div>
-              )}
-
-              {job.status === 'completed' && job.results && (
-                <div className="job-results">
-                  <div className="results-summary">
-                    <span>Total Issues: <strong>{job.results.total_issues}</strong></span>
-                    <span className="result-critical">Critical: {job.results.critical}</span>
-                    <span className="result-high">High: {job.results.high}</span>
-                    <span className="result-medium">Medium: {job.results.medium}</span>
-                    <span className="result-low">Low: {job.results.low}</span>
-                  </div>
-                </div>
-              )}
-
-              {job.status === 'failed' && (
-                <div className="alert alert-error">
-                  <XCircle size={18} />
-                  {job.error || 'Analysis failed'}
-                </div>
-              )}
-
-              <div className="job-actions">
-                {job.status === 'completed' && (
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => navigate(`/results/${job.job_id}`)}
-                  >
-                    <Eye size={18} />
-                    View Results
-                  </button>
                 )}
-                <button
-                  className="btn btn-danger"
-                  onClick={() => handleDelete(job.job_id)}
-                >
-                  <Trash2 size={18} />
-                  Delete
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
+
+                {job.status === 'completed' && job.results && (
+                  <div className="job-results">
+                    <div className="results-summary">
+                      <span>Total Issues: <strong>{job.results.total_issues}</strong></span>
+                      <span className="result-critical">Critical: {job.results.critical}</span>
+                      <span className="result-high">High: {job.results.high}</span>
+                      <span className="result-medium">Medium: {job.results.medium}</span>
+                      <span className="result-low">Low: {job.results.low}</span>
+                    </div>
+                  </div>
+                )}
+
+                {job.status === 'failed' && (
+                  <div className="alert alert-error">
+                    <XCircle size={18} />
+                    {job.error || 'Analysis failed'}
+                  </div>
+                )}
+
+                <div className="job-actions">
+                  {job.status === 'completed' && (
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => navigate(`/results/${job.job_id}`)}
+                    >
+                      <Eye size={18} />
+                      View Results
+                    </button>
+                  )}
+                  <button
+                    className="btn btn-danger"
+                    onClick={() => handleDelete(job.job_id)}
+                  >
+                    <Trash2 size={18} />
+                    Delete
+                  </button>
+                </div>
+              </motion.div>
+            ))}
+          </AnimatePresence>
+        </motion.div>
       )}
-    </div>
+    </motion.div>
   )
 }
 

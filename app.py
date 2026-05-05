@@ -92,6 +92,13 @@ async def _cleanup_expired_jobs():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
+    # Warn on startup if OAuth providers are not configured
+    if not os.getenv("GOOGLE_CLIENT_ID") or not os.getenv("GOOGLE_CLIENT_SECRET"):
+        print("  [WARN] GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET not set — Google OAuth disabled")
+    if not os.getenv("GITHUB_CLIENT_ID") or not os.getenv("GITHUB_CLIENT_SECRET"):
+        print("  [WARN] GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET not set — GitHub OAuth disabled")
+    if os.getenv("SESSION_SECRET_KEY", "change-me-in-production") == "change-me-in-production":
+        print("  [WARN] SESSION_SECRET_KEY is using the default insecure value — set it in .env")
     task = asyncio.create_task(_cleanup_expired_jobs())
     yield
     task.cancel()
@@ -604,14 +611,21 @@ async def download_pdf_report(
     if not json_report_path.exists():
         raise HTTPException(status_code=404, detail="Report not found")
 
-    # Generate PDF (or use existing)
+    # Generate PDF if missing or stale relative to JSON report
     pdf_path = Path("reports") / f"{job_id}_report.pdf"
+    regenerate_pdf = not pdf_path.exists()
+    if not regenerate_pdf:
+        try:
+            regenerate_pdf = json_report_path.stat().st_mtime > pdf_path.stat().st_mtime
+        except OSError:
+            regenerate_pdf = True
 
-    if not pdf_path.exists():
+    if regenerate_pdf:
         try:
             print(f"  Generating PDF report for job {job_id}...")
             with open(json_report_path, "r") as f:
                 report_data = json.load(f)
+            pdf_path.parent.mkdir(parents=True, exist_ok=True)
             generate_pdf_report(report_data, str(pdf_path))
             print(f"  PDF report generated: {pdf_path}")
         except Exception as e:

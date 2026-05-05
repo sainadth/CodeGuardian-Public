@@ -46,7 +46,8 @@ class Issue:
     
     # TIER 2: LLM enhancement (Optional)
     explanation: Optional[str] = None
-    fix_suggestion: Optional[str] = None
+    fix_suggestion: Optional[str] = None    # human-readable recommendation
+    ai_code_change: Optional[str] = None    # concrete before/after code snippet
     learning_resources: Optional[List[str]] = field(default_factory=list)
     contextual_severity: Optional[str] = None
     
@@ -105,6 +106,7 @@ class Issue:
             'column': self.column,
             'explanation': self.explanation,
             'fix_suggestion': self.fix_suggestion,
+            'ai_code_change': self.ai_code_change,
             'learning_resources': self.learning_resources,
             'contextual_severity': self.contextual_severity,
             'metadata': self.metadata,

@@ -7,6 +7,10 @@ import {
   ExternalLink, Copy, ChevronDown, ChevronUp, Hash, ShieldCheck
 } from 'lucide-react'
 import axios from 'axios'
+import { motion, AnimatePresence } from 'framer-motion'
+import {
+  PAGE_TRANSITION, FADE_IN, SLIDE_UP, STAGGER_CONTAINER, STAGGER_ITEM,
+} from '../lib/motionVariants'
 import PipelineFlow from '../components/PipelineFlow'
 
 /* ─── Agent meta for the live cards ────────────────────────── */
@@ -145,7 +149,7 @@ function ResultsPage() {
   useEffect(() => {
     resultsFetchedRef.current = false
     fetchJobStatus()
-    intervalRef.current = setInterval(fetchJobStatus, 1200)
+    intervalRef.current = setInterval(fetchJobStatus, 400)
     return () => { if (intervalRef.current) clearInterval(intervalRef.current) }
   }, [jobId]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -193,6 +197,19 @@ function ResultsPage() {
     return null
   }
 
+  const liveCounts = useMemo(() => {
+    if (job?.status === 'completed' && job?.results) {
+      return { total: job.results.total_issues, critical: job.results.critical, high: job.results.high, medium: job.results.medium, low: job.results.low }
+    }
+    return {
+      total: allIssues.length,
+      critical: allIssues.filter(i => i.severity === 'CRITICAL').length,
+      high:     allIssues.filter(i => i.severity === 'HIGH').length,
+      medium:   allIssues.filter(i => i.severity === 'MEDIUM').length,
+      low:      allIssues.filter(i => i.severity === 'LOW').length,
+    }
+  }, [job, allIssues])
+
   const filteredIssues = useMemo(() => allIssues.filter(i => {
     const sevOk   = selectedSeverity === 'all' || i.severity === selectedSeverity
     const verOk   = selectedVerification === 'all' || i.verification_status === selectedVerification
@@ -208,12 +225,23 @@ function ResultsPage() {
   /* ── Loading ────────────────────────────────────────────── */
   if (loading && !job) {
     return (
-      <div className="results-page">
+      <motion.div
+        className="results-page"
+        variants={PAGE_TRANSITION}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+      >
         <div className="page-header">
           <h1>Analysis Results</h1>
           <p className="job-id-label">Job <code>{jobId.slice(0, 8)}</code></p>
         </div>
-        <div className="pipeline-skeleton">
+        <motion.div
+          className="pipeline-skeleton"
+          variants={SLIDE_UP}
+          initial="initial"
+          animate="animate"
+        >
           <div className="skel-header">
             <div className="skel-dot skel-pulse" />
             <span>Connecting to pipeline…</span>
@@ -235,16 +263,27 @@ function ResultsPage() {
               </React.Fragment>
             ))}
           </div>
-        </div>
-      </div>
+        </motion.div>
+      </motion.div>
     )
   }
 
   /* ── Error ──────────────────────────────────────────────── */
   if (error) {
     return (
-      <div className="results-page">
-        <div className="glass-card">
+      <motion.div
+        className="results-page"
+        variants={PAGE_TRANSITION}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+      >
+        <motion.div
+          className="glass-card"
+          variants={SLIDE_UP}
+          initial="initial"
+          animate="animate"
+        >
           <div className="alert alert-error">
             <XCircle size={24} />
             <div><h3>Analysis Failed</h3><p>{error}</p></div>
@@ -252,8 +291,8 @@ function ResultsPage() {
           <button className="btn btn-primary" onClick={() => navigate('/analyze')}>
             <ArrowLeft size={18} /> New Analysis
           </button>
-        </div>
-      </div>
+        </motion.div>
+      </motion.div>
     )
   }
 
@@ -261,7 +300,13 @@ function ResultsPage() {
      MAIN RENDER
      ═══════════════════════════════════════════════════════════ */
   return (
-    <div className="results-page">
+    <motion.div
+      className="results-page"
+      variants={PAGE_TRANSITION}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+    >
       <div className="page-header">
         <h1>Analysis Results</h1>
         <p className="job-id-label">Job <code>{jobId.slice(0, 8)}</code></p>
@@ -274,7 +319,12 @@ function ResultsPage() {
 
       {/* ── Agent-by-agent live cards ─── */}
       {job && (
-        <div className="agent-live-grid">
+        <motion.div
+          className="agent-live-grid"
+          variants={STAGGER_CONTAINER}
+          initial="initial"
+          animate="animate"
+        >
           {AGENTS.map(({ key, label, icon: Icon, color, bg, stepId }) => {
             const step   = getStepByID(job.workflow, stepId)
             const status = step?.status || 'pending'
@@ -283,7 +333,7 @@ function ResultsPage() {
             const dur    = step?.duration
 
             return (
-              <div key={key} className={`agent-live-card alc-${status}`}>
+              <motion.div key={key} className={`agent-live-card alc-${status}`} variants={STAGGER_ITEM}>
                 <div className="alc-bar" style={{ background: color }}>
                   {status === 'running' && <div className="alc-bar-sweep" style={{ background: `linear-gradient(90deg, transparent, ${color}, transparent)` }} />}
                 </div>
@@ -312,10 +362,10 @@ function ResultsPage() {
                   {detail && <p className="alc-detail">{detail}</p>}
                   {dur != null && <p className="alc-dur">{dur}s</p>}
                 </div>
-              </div>
+              </motion.div>
             )
           })}
-        </div>
+        </motion.div>
       )}
 
       {/* ── Simple in-progress card (fallback when no workflow) ─── */}
@@ -336,10 +386,17 @@ function ResultsPage() {
       {job?.status === 'completed' && job.results && (
         <>
           {/* ── Executive Review ─── */}
-          <ExecutiveReview review={reviewData} />
+          <motion.div variants={SLIDE_UP} initial="initial" animate="animate">
+            <ExecutiveReview review={reviewData} />
+          </motion.div>
 
           {/* ── Summary Hero Card ─── */}
-          <div className="report-summary-card">
+          <motion.div
+            className="report-summary-card"
+            variants={SLIDE_UP}
+            initial="initial"
+            animate="animate"
+          >
             <div className="summary-header">
               <div className="summary-left">
                 <div className={`summary-health-ring ${job.results.critical > 0 ? 'health-critical' : job.results.high > 0 ? 'health-warning' : 'health-good'}`}>
@@ -391,10 +448,15 @@ function ResultsPage() {
                 </div>
               </div>
             )}
-          </div>
+          </motion.div>
 
           {/* Stat Cards */}
-          <div className="stats-grid">
+          <motion.div
+            className="stats-grid"
+            variants={STAGGER_CONTAINER}
+            initial="initial"
+            animate="animate"
+          >
             {[
               { cls: 'stat-total',    icon: BarChart3,    n: job.results.total_issues, label: 'Total Issues', sub: job.results.files_analyzed ? `${job.results.files_analyzed} files` : null },
               { cls: 'stat-critical', icon: AlertOctagon, n: job.results.critical,     label: 'Critical' },
@@ -402,18 +464,22 @@ function ResultsPage() {
               { cls: 'stat-medium',   icon: AlertTriangle,n: job.results.medium,       label: 'Medium' },
               { cls: 'stat-low',      icon: Info,         n: job.results.low,          label: 'Low' },
             ].map(s => (
-              <div key={s.cls} className={`stat-card ${s.cls}`}
-                   onClick={() => setSelectedSeverity(s.cls === 'stat-total' ? 'all' : s.label.toUpperCase())}
-                   style={{ cursor: 'pointer' }}>
+              <motion.div
+                key={s.cls}
+                className={`stat-card ${s.cls}`}
+                variants={STAGGER_ITEM}
+                onClick={() => setSelectedSeverity(s.cls === 'stat-total' ? 'all' : s.label.toUpperCase())}
+                style={{ cursor: 'pointer' }}
+              >
                 <div className="stat-icon-wrapper"><s.icon className="stat-icon" size={24} /></div>
                 <div className="stat-details">
                   <div className="stat-number">{s.n}</div>
                   <div className="stat-label">{s.label}</div>
                   {s.sub && <div className="stat-sub">{s.sub}</div>}
                 </div>
-              </div>
+              </motion.div>
             ))}
-          </div>
+          </motion.div>
 
           {/* ── Agent Breakdown Cards ─── */}
           {job.results.by_agent && (
@@ -421,17 +487,25 @@ function ResultsPage() {
               <h3 className="section-label"><FileCode size={16} /> Issues by Agent
                 <span style={{ fontSize: '0.72rem', fontWeight: 400, color: 'var(--text-muted)', marginLeft: 8 }}>click to filter</span>
               </h3>
-              <div className="agent-breakdown-grid">
+              <motion.div
+                className="agent-breakdown-grid"
+                variants={STAGGER_CONTAINER}
+                initial="initial"
+                animate="animate"
+              >
                 {AGENTS.filter(a => a.key !== 'orchestrate' && a.key !== 'review' && a.key !== 'verify').map(({ key, label, icon: Icon, color, bg }) => {
                   const count   = job.results.by_agent[key] ?? 0
                   const active  = selectedAgent === key
                   return (
-                    <div key={key}
-                         className={`agent-breakdown-card ${active ? 'abd-active' : ''}`}
-                         style={{ cursor: 'pointer', outline: active ? `2px solid ${color}` : 'none' }}
-                         onClick={() => setSelectedAgent(a => a === key ? 'all' : key)}
-                         role="button" tabIndex={0}
-                         onKeyDown={e => e.key === 'Enter' && setSelectedAgent(a => a === key ? 'all' : key)}>
+                    <motion.div
+                      key={key}
+                      className={`agent-breakdown-card ${active ? 'abd-active' : ''}`}
+                      variants={STAGGER_ITEM}
+                      style={{ cursor: 'pointer', outline: active ? `2px solid ${color}` : 'none' }}
+                      onClick={() => setSelectedAgent(a => a === key ? 'all' : key)}
+                      role="button" tabIndex={0}
+                      onKeyDown={e => e.key === 'Enter' && setSelectedAgent(a => a === key ? 'all' : key)}
+                    >
                       <div className="abd-icon" style={{ background: bg, color }}>
                         <Icon size={18} />
                       </div>
@@ -445,16 +519,21 @@ function ResultsPage() {
                           background: color
                         }} />
                       </div>
-                    </div>
+                    </motion.div>
                   )
                 })}
-              </div>
+              </motion.div>
             </div>
           )}
 
           {/* ── Verification Breakdown ─── */}
           {job.results.verification && (
-            <div className="verification-breakdown glass-card">
+            <motion.div
+              className="verification-breakdown glass-card"
+              variants={SLIDE_UP}
+              initial="initial"
+              animate="animate"
+            >
               <h3 className="section-label"><ShieldCheck size={16} /> Verification Breakdown</h3>
               <div className="ver-grid">
                 {[
@@ -477,7 +556,26 @@ function ResultsPage() {
                   )
                 })}
               </div>
-            </div>
+            </motion.div>
+          )}
+
+        </>
+      )}
+
+      {/* ── Issues — shown live during analysis and in full after completion ── */}
+      {allIssues.length > 0 && (
+        <>
+          {job?.status !== 'completed' && (
+            <motion.div
+              className="glass-card live-discovery-banner"
+              variants={SLIDE_UP}
+              initial="initial"
+              animate="animate"
+              style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.75rem 1.2rem', color: 'var(--accent)' }}
+            >
+              <Loader size={14} className="n8n-spin" />
+              <span>Live discovery — <b>{allIssues.length}</b> issues found so far, updating as agents scan…</span>
+            </motion.div>
           )}
 
           {/* Filter + Search */}
@@ -493,11 +591,11 @@ function ResultsPage() {
             </div>
             <div className="severity-filters" style={{ marginTop: '1rem' }}>
               {[
-                { k: 'all',      l: 'All',      c: job.results.total_issues },
-                { k: 'CRITICAL', l: 'Critical',  c: job.results.critical },
-                { k: 'HIGH',     l: 'High',      c: job.results.high },
-                { k: 'MEDIUM',   l: 'Medium',    c: job.results.medium },
-                { k: 'LOW',      l: 'Low',       c: job.results.low },
+                { k: 'all',      l: 'All',      c: liveCounts.total },
+                { k: 'CRITICAL', l: 'Critical',  c: liveCounts.critical },
+                { k: 'HIGH',     l: 'High',      c: liveCounts.high },
+                { k: 'MEDIUM',   l: 'Medium',    c: liveCounts.medium },
+                { k: 'LOW',      l: 'Low',       c: liveCounts.low },
               ].map(f => (
                 <button key={f.k} className={`filter-btn ${selectedSeverity === f.k ? 'active' : ''}`} onClick={() => setSelectedSeverity(f.k)}>
                   {f.l} ({f.c})
@@ -527,130 +625,140 @@ function ResultsPage() {
             )}
           </div>
 
-          {/* Issues list */}
+          {/* Issues list — AnimatePresence crossfades on filter change */}
           <div className="issues-list">
-            {filteredIssues.length === 0 ? (
-              <div className="no-issues-found">
-                <CheckCircle size={64} className="success-icon" />
-                <h3>{allIssues.length === 0 ? '🎉 No issues found!' : 'No issues for this filter'}</h3>
-                <p>{allIssues.length === 0 ? 'All checks passed. Your code looks great!' : 'Try selecting a different severity level.'}</p>
-              </div>
-            ) : (
-              filteredIssues.map((issue, idx) => (
-                <div key={idx} className={`issue-card issue-sev-${(issue.severity || '').toLowerCase()}`}>
-                  <div className="issue-header">
-                    <div className="issue-title">
-                      {getSeverityIcon(issue.severity)}
-                      <h4>{issue.title || issue.type}</h4>
-                    </div>
-                    <div className="issue-badges">
-                      {issue.debate_summary && (
-                        <span className="orchestrator-badge">⚖ Debated</span>
-                      )}
-                      {issue.final_priority != null && (
-                        <span className="priority-badge">P{issue.final_priority}</span>
-                      )}
-                      {issue.verification_status && (
-                        <span className={`ver-badge ver-badge-${issue.verification_status}`}
-                              title={issue.verification_reason || issue.verification_status}>
-                          {issue.verification_status === 'confirmed'      ? '✓ Confirmed'
-                           : issue.verification_status === 'likely'       ? '~ Likely'
-                           : issue.verification_status === 'uncertain'    ? '? Uncertain'
-                           : issue.verification_status === 'false_positive'? '✗ FP'
-                           : issue.verification_status}
-                        </span>
-                      )}
-                      <span className={`severity-badge severity-${(issue.severity || '').toLowerCase()}`}>
-                        {issue.severity}
-                      </span>
-                    </div>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={`${selectedSeverity}|${selectedVerification}|${selectedAgent}`}
+                variants={FADE_IN}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+              >
+                {filteredIssues.length === 0 ? (
+                  <div className="no-issues-found">
+                    <CheckCircle size={64} className="success-icon" />
+                    <h3>{allIssues.length === 0 ? '🎉 No issues found!' : 'No issues for this filter'}</h3>
+                    <p>{allIssues.length === 0 ? 'All checks passed. Your code looks great!' : 'Try selecting a different severity level.'}</p>
                   </div>
-
-                  <div className="issue-meta">
-                    {(() => {
-                      const agentKey = normalizeAgent(issue)
-                      const agentMeta = agentKey && AGENTS.find(a => a.key === agentKey)
-                      return agentMeta ? (
-                        <span className="issue-agent-tag"
-                              style={{ background: agentMeta.bg, color: agentMeta.color, borderColor: agentMeta.color }}
-                              onClick={() => setSelectedAgent(k => k === agentKey ? 'all' : agentKey)}
-                              role="button" tabIndex={0}
-                              onKeyDown={e => e.key === 'Enter' && setSelectedAgent(k => k === agentKey ? 'all' : agentKey)}
-                              title={`Filter by ${agentMeta.label} agent`}>
-                          <agentMeta.icon size={11} style={{ marginRight: 3 }} />
-                          {agentMeta.label}
-                        </span>
-                      ) : null
-                    })()}
-                    <span className="issue-category">{issue.category}</span>
-                    {issue.rule_id && <span className="issue-rule">{issue.rule_id}</span>}
-                    {issue.time_complexity && (
-                      <span className="issue-complexity" title="Time Complexity">
-                        <Gauge size={11} style={{ marginRight: 2, verticalAlign: 'middle' }} />
-                        TC: {issue.time_complexity}
-                      </span>
-                    )}
-                    {issue.space_complexity && (
-                      <span className="issue-complexity" title="Space Complexity">
-                        <BarChart3 size={11} style={{ marginRight: 2, verticalAlign: 'middle' }} />
-                        SC: {issue.space_complexity}
-                      </span>
-                    )}
-                    {(issue.file || issue.file_path) && (
-                      <span className="issue-location" title={issue.file || issue.file_path}>
-                        <FileCode size={11} style={{ marginRight: 3, verticalAlign: 'middle' }} />
-                        {formatFilePath(issue.file || issue.file_path)}{(issue.line || issue.line_number) ? `:${issue.line || issue.line_number}` : ''}
-                      </span>
-                    )}
-                  </div>
-
-                  <p className="issue-description">{issue.description || issue.tool_message}</p>
-
-                  {/* Debate summary callout */}
-                  {issue.debate_summary && (
-                    <div className="debate-callout">
-                      <span className="debate-callout-label">⚖ LLM Debate:</span>
-                      <span>{issue.debate_summary}</span>
-                    </div>
-                  )}
-
-                  {/* Orchestrator notes */}
-                  {issue.orchestrator_notes && (
-                    <div className="orch-notes">
-                      🔀 {issue.orchestrator_notes}
-                    </div>
-                  )}
-
-                  {issue.code_snippet && (
-                    <div className="code-snippet-wrapper">
-                      <div className="code-snippet-header">
-                        <span>Code</span>
-                        {(issue.line || issue.line_number) && <span className="code-line-num">Line {issue.line || issue.line_number}</span>}
+                ) : (
+                  filteredIssues.map((issue, idx) => (
+                    <div key={idx} className={`issue-card issue-sev-${(issue.severity || '').toLowerCase()}`}>
+                      <div className="issue-header">
+                        <div className="issue-title">
+                          {getSeverityIcon(issue.severity)}
+                          <h4>{issue.title || issue.type}</h4>
+                        </div>
+                        <div className="issue-badges">
+                          {issue.debate_summary && (
+                            <span className="orchestrator-badge">⚖ Debated</span>
+                          )}
+                          {issue.final_priority != null && (
+                            <span className="priority-badge">P{issue.final_priority}</span>
+                          )}
+                          {issue.verification_status && (
+                            <span className={`ver-badge ver-badge-${issue.verification_status}`}
+                                  title={issue.verification_reason || issue.verification_status}>
+                              {issue.verification_status === 'confirmed'      ? '✓ Confirmed'
+                               : issue.verification_status === 'likely'       ? '~ Likely'
+                               : issue.verification_status === 'uncertain'    ? '? Uncertain'
+                               : issue.verification_status === 'false_positive'? '✗ FP'
+                               : issue.verification_status}
+                            </span>
+                          )}
+                          <span className={`severity-badge severity-${(issue.severity || '').toLowerCase()}`}>
+                            {issue.severity}
+                          </span>
+                        </div>
                       </div>
-                      <pre className="code-snippet"><code>{issue.code_snippet}</code></pre>
-                    </div>
-                  )}
 
-                  {issue.recommendation && (
-                    <div className="issue-recommendation">
-                      <strong><Lightbulb size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Recommendation:</strong>
-                      <p>{issue.recommendation}</p>
-                    </div>
-                  )}
+                      <div className="issue-meta">
+                        {(() => {
+                          const agentKey = normalizeAgent(issue)
+                          const agentMeta = agentKey && AGENTS.find(a => a.key === agentKey)
+                          return agentMeta ? (
+                            <span className="issue-agent-tag"
+                                  style={{ background: agentMeta.bg, color: agentMeta.color, borderColor: agentMeta.color }}
+                                  onClick={() => setSelectedAgent(k => k === agentKey ? 'all' : agentKey)}
+                                  role="button" tabIndex={0}
+                                  onKeyDown={e => e.key === 'Enter' && setSelectedAgent(k => k === agentKey ? 'all' : agentKey)}
+                                  title={`Filter by ${agentMeta.label} agent`}>
+                              <agentMeta.icon size={11} style={{ marginRight: 3 }} />
+                              {agentMeta.label}
+                            </span>
+                          ) : null
+                        })()}
+                        <span className="issue-category">{issue.category}</span>
+                        {issue.rule_id && <span className="issue-rule">{issue.rule_id}</span>}
+                        {issue.time_complexity && (
+                          <span className="issue-complexity" title="Time Complexity">
+                            <Gauge size={11} style={{ marginRight: 2, verticalAlign: 'middle' }} />
+                            TC: {issue.time_complexity}
+                          </span>
+                        )}
+                        {issue.space_complexity && (
+                          <span className="issue-complexity" title="Space Complexity">
+                            <BarChart3 size={11} style={{ marginRight: 2, verticalAlign: 'middle' }} />
+                            SC: {issue.space_complexity}
+                          </span>
+                        )}
+                        {(issue.file || issue.file_path) && (
+                          <span className="issue-location" title={issue.file || issue.file_path}>
+                            <FileCode size={11} style={{ marginRight: 3, verticalAlign: 'middle' }} />
+                            {formatFilePath(issue.file || issue.file_path)}{(issue.line || issue.line_number) ? `:${issue.line || issue.line_number}` : ''}
+                          </span>
+                        )}
+                      </div>
 
-                  {issue.optimization_hint && issue.optimization_hint !== issue.recommendation && (
-                    <div className="issue-optimization">
-                      <strong><TrendingDown size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Optimization:</strong>
-                      <p>{issue.optimization_hint}</p>
+                      <p className="issue-description">{issue.description || issue.tool_message}</p>
+
+                      {/* Debate summary callout */}
+                      {issue.debate_summary && (
+                        <div className="debate-callout">
+                          <span className="debate-callout-label">⚖ LLM Debate:</span>
+                          <span>{issue.debate_summary}</span>
+                        </div>
+                      )}
+
+                      {/* Orchestrator notes */}
+                      {issue.orchestrator_notes && (
+                        <div className="orch-notes">
+                          🔀 {issue.orchestrator_notes}
+                        </div>
+                      )}
+
+                      {issue.code_snippet && (
+                        <div className="code-snippet-wrapper">
+                          <div className="code-snippet-header">
+                            <span>Code</span>
+                            {(issue.line || issue.line_number) && <span className="code-line-num">Line {issue.line || issue.line_number}</span>}
+                          </div>
+                          <pre className="code-snippet"><code>{issue.code_snippet}</code></pre>
+                        </div>
+                      )}
+
+                      {issue.recommendation && (
+                        <div className="issue-recommendation">
+                          <strong><Lightbulb size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Recommendation:</strong>
+                          <p>{issue.recommendation}</p>
+                        </div>
+                      )}
+
+                      {issue.optimization_hint && issue.optimization_hint !== issue.recommendation && (
+                        <div className="issue-optimization">
+                          <strong><TrendingDown size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Optimization:</strong>
+                          <p>{issue.optimization_hint}</p>
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              ))
-            )}
+                  ))
+                )}
+              </motion.div>
+            </AnimatePresence>
           </div>
         </>
       )}
-    </div>
+    </motion.div>
   )
 }
 

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { BrowserRouter as Router, Routes, Route, Link, useLocation, useNavigate } from 'react-router-dom'
-import { Shield, Search, LayoutList, Sparkles, User, LogOut, LogIn, BookMarked, Sun, Moon, Monitor } from 'lucide-react'
+import { Search, LayoutList, Sparkles, User, LogOut, LogIn, BookMarked, Sun, Moon, Monitor } from 'lucide-react'
+import Logo from './components/Logo'
 import HomePage from './pages/HomePage'
 import AnalyzePage from './pages/AnalyzePage'
 import ResultsPage from './pages/ResultsPage'
@@ -113,7 +114,7 @@ function AppContent() {
       <nav className="navbar">
         <div className="nav-container">
           <Link to="/" className="nav-brand">
-            <Shield size={26} />
+            <Logo size="nav" />
             <span>CodeGuardian</span>
           </Link>
           <div className="nav-links">
@@ -155,7 +156,7 @@ function AppContent() {
 
 function App() {
   return (
-    <Router>
+    <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <AuthProvider>
         <AppContent />
       </AuthProvider>

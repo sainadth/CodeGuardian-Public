@@ -12,21 +12,23 @@ class LLMInterface(ABC):
     
     @abstractmethod
     def generate(
-        self, 
-        prompt: str, 
+        self,
+        prompt: str,
         max_tokens: int = 500,
         temperature: float = 0.3,
+        purpose: str = "",
         **kwargs
     ) -> str:
         """
         Generate text from prompt
-        
+
         Args:
             prompt: The input prompt
             max_tokens: Maximum tokens to generate
             temperature: Sampling temperature (0.0 = deterministic)
+            purpose: Optional purpose/context label for audit logging
             **kwargs: Additional provider-specific parameters
-            
+
         Returns:
             Generated text response
         """

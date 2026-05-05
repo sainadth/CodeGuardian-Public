@@ -1,6 +1,9 @@
 import React, { useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
-import { Shield, Github, Mail, Lock, AlertCircle, Loader } from 'lucide-react'
+import { Github, Mail, Lock, AlertCircle, Loader } from 'lucide-react'
+import Logo from '../components/Logo'
+import { motion, AnimatePresence } from 'framer-motion'
+import { PAGE_TRANSITION, SLIDE_UP, FADE_IN } from '../lib/motionVariants'
 import { useAuth } from '../contexts/AuthContext'
 
 export default function LoginPage() {
@@ -31,20 +34,40 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="auth-page">
-      <div className="auth-card card">
+    <motion.div
+      className="auth-page"
+      variants={PAGE_TRANSITION}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+    >
+      <motion.div
+        className="auth-card card"
+        variants={SLIDE_UP}
+        initial="initial"
+        animate="animate"
+      >
         <div className="auth-header">
-          <Shield size={36} className="auth-logo" />
+          <Logo size="auth" />
           <h1>Welcome back</h1>
           <p>Sign in to your CodeGuardian account</p>
         </div>
 
-        {(error || oauthError) && (
-          <div className="alert alert-error">
-            <AlertCircle size={18} />
-            {error || 'OAuth login failed. Please try again.'}
-          </div>
-        )}
+        <AnimatePresence>
+          {(error || oauthError) && (
+            <motion.div
+              key="auth-error"
+              className="alert alert-error"
+              variants={FADE_IN}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+            >
+              <AlertCircle size={18} />
+              {error || 'OAuth login failed. Please try again.'}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <form onSubmit={handleSubmit} className="auth-form">
           <div className="form-group">
@@ -107,7 +130,7 @@ export default function LoginPage() {
         <p className="auth-footer">
           Don't have an account? <Link to="/register">Create one</Link>
         </p>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   )
 }

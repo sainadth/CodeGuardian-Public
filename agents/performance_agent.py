@@ -123,7 +123,7 @@ class PerformanceAgent(BaseAgent):
                 "optimization_hint": raw.get("optimization_hint", ""),
             }
 
-            if self.explanation_engine and issue.severity in ("MEDIUM", "HIGH", "CRITICAL"):
+            if self.explanation_engine:
                 self._enhance_with_llm(issue, context)
 
             issues.append(issue)

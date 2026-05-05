@@ -9,6 +9,8 @@ from typing import List, Dict, Any
 from datetime import datetime
 from collections import defaultdict
 
+from utils.text_utils import strip_markdown
+
 
 MAX_CRITICAL_DISPLAY = 10
 MAX_SUGGESTIONS = 15
@@ -209,6 +211,192 @@ class ReportGenerator:
             return 'coverage'
         return 'other'
 
+    def _generate_ai_code_change(self, issue_type: str, category: str, tool_message: str) -> str:
+        """Return a concrete code-level change snippet matched to the issue pattern."""
+        issue_text = f"{issue_type} {tool_message}".lower()
+        cat = str(category or '').lower()
+
+        if 'xss' in issue_text or 'innerhtml' in issue_text:
+            return (
+                "// Before:\nelement.innerHTML = userInput;\n"
+                "// After (safe assignment or sanitize):\nelement.textContent = userInput;\n"
+                "// Or with library: element.innerHTML = DOMPurify.sanitize(userInput);"
+            )
+        if 'sql' in issue_text and 'inject' in issue_text:
+            return (
+                "# Before:\ncursor.execute(f\"SELECT * FROM t WHERE id={uid}\")\n"
+                "# After (parameterized query):\ncursor.execute(\"SELECT * FROM t WHERE id = %s\", (uid,))"
+            )
+        if 'command' in issue_text and 'inject' in issue_text:
+            return (
+                "# Before:\nsubprocess.run(f\"ls {path}\", shell=True)\n"
+                "# After (safe argument list):\nsubprocess.run([\"ls\", path], shell=False)"
+            )
+        if 'buffer overflow' in issue_text:
+            return (
+                "// Before:\nstrcpy(buf, input);\n"
+                "// After (bounded copy + null-terminate):\nstrncpy(buf, input, sizeof(buf) - 1);\nbuf[sizeof(buf) - 1] = '\\0';"
+            )
+        if 'malloc' in issue_text and 'check' in issue_text:
+            return (
+                "// Before:\nint *p = malloc(n * sizeof(int));\np[0] = val;\n"
+                "// After (null check before use):\nint *p = malloc(n * sizeof(int));\nif (!p) { return -1; }\np[0] = val;"
+            )
+        if 'missing tests' in issue_text or cat == 'testing':
+            return (
+                "def test_<function_name>():\n"
+                "    result = <function_under_test>(valid_input)\n"
+                "    assert result == expected_value\n"
+                "    with pytest.raises(ValueError):\n"
+                "        <function_under_test>(invalid_input)"
+            )
+        if 'redundant dom query' in issue_text:
+            return (
+                "// Before:\nfor (let i = 0; i < n; i++) {\n"
+                "    document.getElementById('x').style.display = 'block';\n}\n"
+                "// After (cache reference outside loop):\nconst el = document.getElementById('x');\n"
+                "for (let i = 0; i < n; i++) { el.style.display = 'block'; }"
+            )
+        if cat == 'performance':
+            return (
+                "# Before (recomputes on every iteration):\nfor item in items:\n    process(item, expensive_fn())\n"
+                "# After (cache before loop):\ncached = expensive_fn()\nfor item in items:\n    process(item, cached)"
+            )
+        if cat in ('code_quality', 'quality'):
+            if 'console' in issue_text or 'debug' in issue_text or 'log statement' in issue_text:
+                return (
+                    "// Before:\nconsole.log('debug:', data);\n"
+                    "// After (use a logger with log-level control):\nimport logger from './logger';\nlogger.debug('debug:', data);"
+                )
+            if 'loose equality' in issue_text or '==' in issue_text:
+                return (
+                    "// Before (type-coercing comparison):\nif (value == null) { ... }\n"
+                    "// After (strict equality, no coercion):\nif (value === null || value === undefined) { ... }"
+                )
+            if 'magic number' in issue_text:
+                return (
+                    "// Before:\nif (retries > 3) { ... }\n"
+                    "// After (named constant):\nconst MAX_RETRIES = 3;\nif (retries > MAX_RETRIES) { ... }"
+                )
+            if 'no_var' in issue_text or 'var declaration' in issue_text:
+                return (
+                    "// Before (function-scoped, hoisted):\nvar count = 0;\n"
+                    "// After (block-scoped, no hoisting):\nlet count = 0;  // or const if never reassigned"
+                )
+            if 'unused' in issue_text:
+                return (
+                    "// Before:\nfunction process(data, _unused) { return data; }\n"
+                    "// After (remove unused parameter or prefix with _ if required by API):\nfunction process(data) { return data; }"
+                )
+            if 'error handling' in issue_text or 'missing_error' in issue_text:
+                return (
+                    "// Before:\nasync function fetchData() {\n    const res = await api.get('/data');\n    return res.json();\n}\n"
+                    "// After:\nasync function fetchData() {\n    try {\n        const res = await api.get('/data');\n        return res.json();\n    } catch (err) {\n        logger.error('fetchData failed:', err);\n        throw err;\n    }\n}"
+                )
+            if 'duplicate' in issue_text or 'duplication' in issue_text:
+                return (
+                    "# Before (duplicated logic in two places):\ndef a(): ...large_block...\ndef b(): ...large_block...\n"
+                    "# After (extract shared helper):\ndef _shared(): ...\ndef a(): _shared()\ndef b(): _shared()"
+                )
+            return (
+                "# Before (complex, hard-to-test function):\ndef process(data):\n    ...40+ lines...\n"
+                "# After (decomposed into focused helpers):\ndef _validate(data): ...\ndef _transform(data): ...\ndef process(data):\n    _validate(data)\n    return _transform(data)"
+            )
+        return (
+            "# Validate inputs at the entry point:\ndef handle(raw_input):\n"
+            "    if not isinstance(raw_input, str) or not raw_input.strip():\n"
+            "        raise ValueError(\"Invalid input\")\n"
+            "    # proceed with sanitized input"
+        )
+
+    # Markers that indicate a string is code rather than plain-English guidance.
+    _CODE_INDICATORS = (
+        'def ', 'function ', 'cursor.execute', 'subprocess.',
+        'malloc(', 'strcpy(', 'strncpy(', 'innerHTML', 'textContent',
+        '//', '```', 'import ', 'return ', '    ',
+        'export ', '#!/', 'bash\n', 'pip install', '$ ',
+    )
+
+    def _is_code_snippet(self, text: str) -> bool:
+        return bool(text) and any(ind in text for ind in self._CODE_INDICATORS)
+
+    def _normalize_ai_code_change(
+        self, fix_suggestion: str, issue_type: str, category: str, tool_message: str
+    ) -> str:
+        """Use the issue's own fix text if it looks like code; otherwise pattern-generate."""
+        if self._is_code_snippet(fix_suggestion):
+            return fix_suggestion.strip()
+        return self._generate_ai_code_change(issue_type, category, tool_message)
+
+    def _generate_ai_fix_suggestion(self, issue_type: str, category: str, tool_message: str) -> str:
+        """Create a practical fallback fix suggestion when analyzers do not provide one."""
+        issue_text = f"{issue_type} {tool_message}".lower()
+        cat = str(category or '').lower()
+
+        # Security-focused fallbacks (run before category check — apply to any category)
+        if 'xss' in issue_text or 'innerhtml' in issue_text:
+            return 'Replace unsafe HTML injection with textContent or sanitize user-controlled HTML before rendering.'
+        if 'sql' in issue_text and 'inject' in issue_text:
+            return 'Use parameterized queries/prepared statements and validate input types before database access.'
+        if 'command' in issue_text and 'inject' in issue_text:
+            return 'Avoid shell command concatenation. Use argument lists, strict allowlists, and input validation.'
+        if 'buffer overflow' in issue_text:
+            return 'Validate buffer boundaries before reads/writes and use bounded APIs to prevent out-of-range memory access.'
+        if 'malloc' in issue_text and 'check' in issue_text:
+            return 'Check memory allocation results for NULL before use and fail fast with safe cleanup on allocation failure.'
+        if 'hardcoded' in issue_text or ('secret' in issue_text and 'credential' in issue_text) or issue_type.lower() in ('hardcoded_secret', 'hardcoded_password', 'b105', 'b106', 'b107'):
+            return 'Move hardcoded credentials/secrets to environment variables or a secrets manager. Never commit secret values to version control.'
+        if 'pseudo-random' in issue_text or issue_type.upper() == 'B311' or ('random' in issue_text and 'cryptographic' in issue_text):
+            return 'Replace random with the secrets module for security-sensitive operations: use secrets.choice(), secrets.randbelow(), or secrets.token_hex().'
+        if issue_type.upper() == 'B101' or ('assert' in issue_text and 'detected' in issue_text):
+            return 'Replace assert statements with explicit raises (ValueError/RuntimeError). Asserts are disabled when Python runs with -O and must not be used for security checks.'
+        if issue_type.upper() in ('B303', 'B304', 'B305', 'B306') or 'broken' in issue_text and 'crypt' in issue_text:
+            return 'Replace with a modern algorithm: use hashlib.sha256/sha3 for hashing, or the cryptography library for encryption. Avoid MD5, SHA1, DES, RC4.'
+        if issue_type.upper() in ('B501', 'B502', 'B503', 'B504') or ('ssl' in issue_text and ('verify' in issue_text or 'cert' in issue_text)):
+            return 'Enable certificate verification (ssl.CERT_REQUIRED) and use TLS 1.2+ only. Never disable hostname checking in production.'
+
+        # Testing fallbacks
+        if 'missing tests' in issue_text or cat == 'testing':
+            return 'Add focused unit tests for this code path and include edge-case coverage for invalid inputs and failures.'
+
+        # Performance fallbacks
+        if 'redundant dom query' in issue_text:
+            return 'Cache repeated DOM queries in local variables and reuse references to reduce repeated selector lookups.'
+        if cat == 'performance':
+            return 'Profile this path and reduce repeated work by caching results, simplifying loops, and avoiding unnecessary allocations.'
+
+        # Code quality — issue-type-specific fallbacks
+        if cat in ('code_quality', 'quality'):
+            if 'console' in issue_text or 'debug' in issue_text or 'log statement' in issue_text:
+                return 'Remove console.log/debug statements before production. Use a structured logging library with configurable log levels instead.'
+            if 'loose equality' in issue_text or '==' in issue_text:
+                return 'Replace == with === (strict equality) to avoid unintended type coercion and subtle comparison bugs.'
+            if 'magic number' in issue_text or 'magic_number' in issue_text:
+                return 'Extract magic numbers into named constants or enums with descriptive names to improve readability and maintainability.'
+            if 'no_var' in issue_text or 'var declaration' in issue_text or "'var'" in issue_text:
+                return 'Replace var with const or let to ensure block-scoping, prevent hoisting bugs, and enforce immutability where applicable.'
+            if 'unused' in issue_text:
+                return 'Remove unused variables, imports, and parameters to reduce dead code. Enable lint rules (no-unused-vars) to catch these automatically.'
+            if 'complex' in issue_text or 'complexity' in issue_text or 'long function' in issue_text or 'long_function' in issue_text:
+                return 'Break this function into smaller, single-purpose helpers. Aim for functions under 20 lines with one clear responsibility.'
+            if 'duplicate' in issue_text or 'duplication' in issue_text:
+                return 'Extract duplicated logic into a shared utility function. Apply the DRY principle to eliminate maintenance burden.'
+            if 'error handling' in issue_text or 'missing_error' in issue_text:
+                return 'Add explicit error handling with try/catch. Log errors with context and fail gracefully with a meaningful response.'
+            if 'null' in issue_text or 'undefined' in issue_text:
+                return 'Add null/undefined guards before accessing properties. Use optional chaining (?.) and nullish coalescing (??) where appropriate.'
+            if 'async' in issue_text or 'promise' in issue_text:
+                return 'Ensure all async operations are awaited and wrapped in error handling. Avoid unhandled promise rejections.'
+            if 'deprecated' in issue_text:
+                return 'Replace the deprecated API with the recommended modern alternative. Check the library migration guide for the correct replacement.'
+            if 'naming' in issue_text:
+                return 'Follow consistent naming conventions (camelCase for variables/functions, PascalCase for classes). Use intention-revealing names.'
+            if 'import' in issue_text or 'dependency' in issue_text:
+                return 'Remove unused imports and avoid wildcard imports. Ensure all dependencies are explicitly declared.'
+            return 'Extract shared logic into helper functions, add meaningful names, and enforce lint rules to prevent this pattern recurring.'
+
+        return 'Apply least-privilege and input validation, then add regression tests to ensure this issue does not recur.'
+
     def _to_ui_issue(self, issue: Any) -> Dict[str, Any]:
         issue_type = self._issue_attr(issue, 'type', 'issue')
         severity = self._effective_severity(issue)
@@ -223,6 +411,10 @@ class ReportGenerator:
         rule_id = self._issue_attr(issue, 'rule_id', '')
         contextual_severity = self._issue_attr(issue, 'contextual_severity')
         learning_resources = self._issue_attr(issue, 'learning_resources', []) or []
+        verification_status = self._issue_attr(issue, 'verification_status')
+        verification_confidence = self._issue_attr(issue, 'verification_confidence')
+        verification_reason = self._issue_attr(issue, 'verification_reason')
+        verification_evidence = self._issue_attr(issue, 'verification_evidence', []) or []
 
         # Extract TC/SC/optimization from metadata if present
         metadata = self._issue_attr(issue, 'metadata', {}) or {}
@@ -231,7 +423,8 @@ class ReportGenerator:
         optimization_hint = metadata.get('optimization_hint', '')
 
         title = str(issue_type).replace('_', ' ').title()
-        description = explanation or tool_message or "Issue detected"
+        # strip_markdown: LLM explanation may contain **bold** / *italic* markers
+        description = strip_markdown(explanation) if explanation else (tool_message or "Issue detected")
 
         # Append complexity info to description if available
         if time_complexity or space_complexity:
@@ -242,8 +435,24 @@ class ReportGenerator:
                 complexity_note.append(f"SC: {space_complexity}")
             description += f" [{', '.join(complexity_note)}]"
 
-        # Prefer optimization_hint over generic fix_suggestion for performance issues
-        effective_recommendation = fix_suggestion or optimization_hint or None
+        # Use fix_suggestion as plain-text guidance ONLY if it's not a code snippet.
+        # SecurityAgent stores code in fix_suggestion; route that to ai_code_change only.
+        text_fix = (strip_markdown(fix_suggestion) if fix_suggestion and not self._is_code_snippet(fix_suggestion) else None)
+        effective_recommendation = text_fix or optimization_hint or None
+        ai_fix_suggestion = effective_recommendation or self._generate_ai_fix_suggestion(
+            issue_type=issue_type,
+            category=category,
+            tool_message=tool_message,
+        )
+
+        # Concrete code-level change snippet (separate from plain-language guidance)
+        explicit_code_change = self._issue_attr(issue, 'ai_code_change')
+        ai_code_change = explicit_code_change or self._normalize_ai_code_change(
+            fix_suggestion=fix_suggestion or optimization_hint or '',
+            issue_type=issue_type,
+            category=category,
+            tool_message=tool_message,
+        )
 
         return {
             # UI-friendly fields
@@ -255,6 +464,8 @@ class ReportGenerator:
             'description': description,
             'recommendation': effective_recommendation,
             'suggestion': effective_recommendation,
+            'ai_fix_suggestion': ai_fix_suggestion,
+            'ai_code_change': ai_code_change,
             'code_snippet': code_snippet,
             'agent': agent_name,
             'rule_id': rule_id or "",
@@ -273,6 +484,11 @@ class ReportGenerator:
             'fix_suggestion': fix_suggestion,
             'explanation': explanation,
             'contextual_severity': contextual_severity,
+            # Tier 4 — verification
+            'verification_status': verification_status,
+            'verification_confidence': verification_confidence,
+            'verification_reason': verification_reason,
+            'verification_evidence': verification_evidence,
         }
 
     def _build_suggestions(self, issues: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -287,9 +503,12 @@ class ReportGenerator:
         seen = set()
 
         for issue in ranked:
-            suggestion = (issue.get('recommendation') or '').strip()
+            suggestion = (issue.get('recommendation') or issue.get('ai_fix_suggestion') or '').strip()
             if not suggestion:
                 continue
+            if not issue.get('recommendation') and issue.get('ai_fix_suggestion'):
+                print(f"[WARN] ai_suggestion fallback: {issue.get('rule_id', '')} "
+                      f"({issue.get('type', '')})")
 
             signature = (issue.get('category'), issue.get('severity'), suggestion[:160])
             if signature in seen:

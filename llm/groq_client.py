@@ -19,20 +19,20 @@ class GroqClient(LLMInterface):
     """Groq API client - FREE tier with excellent performance"""
     
     def __init__(
-        self, 
+        self,
         api_key: Optional[str] = None,
-        model: str = "llama-3.3-70b-versatile"
+        model: str = "openai/gpt-oss-120b"
     ):
         """
         Initialize Groq client
-        
+
         Args:
             api_key: Groq API key (or set GROQ_API_KEY env var)
-            model: Model to use (default: llama-3.3-70b-versatile)
+            model: Model to use (default: openai/gpt-oss-120b)
                    Options:
-                   - llama-3.1-8b-instant (fastest)
-                   - llama-3.3-70b-versatile (powerful, recommended)
-                   - mixtral-8x7b-32768 (good balance)
+                   - openai/gpt-oss-120b (best quality, 500 T/s)
+                   - llama-3.3-70b-versatile (alternative)
+                   - llama-3.1-8b-instant (fastest, cheapest)
         """
         self.api_key = api_key or os.getenv('GROQ_API_KEY')
         self.model = os.getenv('LLM_MODEL', model)  # Use env var if set
@@ -45,22 +45,25 @@ class GroqClient(LLMInterface):
             )
         
         self.client = Groq(api_key=self.api_key)
+        self._last_token_usage: dict = {}
     
     def generate(
-        self, 
-        prompt: str, 
+        self,
+        prompt: str,
         max_tokens: int = 500,
         temperature: float = 0.3,
+        purpose: str = "",
         **kwargs
     ) -> str:
         """
         Generate text using Groq API
-        
+
         Args:
             prompt: Input prompt
             max_tokens: Maximum tokens to generate
             temperature: Sampling temperature (0.0-2.0)
-            
+            purpose: Optional purpose/context label for audit logging
+
         Returns:
             Generated text
         """
@@ -81,9 +84,16 @@ class GroqClient(LLMInterface):
                 temperature=temperature,
                 **kwargs
             )
-            
+
+            try:
+                self._last_token_usage = {
+                    "prompt_tokens": response.usage.prompt_tokens,
+                    "completion_tokens": response.usage.completion_tokens,
+                }
+            except Exception:
+                self._last_token_usage = {}
             return response.choices[0].message.content
-            
+
         except Exception as e:
             raise LLMError(f"Groq API call failed: {e}") from e
     

@@ -10,8 +10,9 @@ from reportlab.lib.units import inch
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.platypus import (
     SimpleDocTemplate, Table, TableStyle, Paragraph,
-    Spacer, PageBreak, KeepTogether, HRFlowable
+    Spacer, PageBreak, KeepTogether, HRFlowable, Image
 )
+from pathlib import Path as _Path
 from reportlab.graphics.shapes import Drawing, Rect, String, Line
 from reportlab.graphics.charts.piecharts import Pie
 from reportlab.graphics.charts.barcharts import VerticalBarChart
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import List, Dict, Any
 from collections import defaultdict
 import re as _re
+from utils.text_utils import strip_markdown as _strip_markdown, normalize_unicode as _normalize_unicode
 
 # ── Brand palette ──────────────────────────────────────────────
 BRAND = colors.HexColor('#0A84FF')       # Primary blue
@@ -66,10 +68,11 @@ CAT_COLORS = {
 
 
 def _esc(text):
-    """Escape HTML entities for ReportLab Paragraph"""
+    """Normalize Unicode then HTML-escape text for ReportLab Paragraph."""
     if not text:
         return ''
-    return str(text).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+    s = _normalize_unicode(str(text))
+    return s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
 
 def _format_llm_text(text: str) -> str:
@@ -77,9 +80,11 @@ def _format_llm_text(text: str) -> str:
     Convert LLM-style numbered list text (e.g. '1. A 2. B 3. C') into
     multi-line ReportLab Paragraph markup using <br/> tags.
     Also converts bullet-point text starting with '• ' or '- '.
+    Strips markdown bold/italic markers before escaping.
     """
     if not text:
         return ''
+    text = _strip_markdown(text)
     escaped = _esc(text)
     # Insert line break before numbered items (except the very first)
     formatted = _re.sub(r'\s+(\d+\.\s)', r'<br/>\1', escaped)
@@ -90,6 +95,9 @@ def _format_llm_text(text: str) -> str:
 
 class PDFReportGenerator:
     """Generate professional PDF reports with charts and recommendations"""
+
+    # Resolve logo relative to this file's location (project root/logo.png)
+    _LOGO_PATH = str(_Path(__file__).resolve().parent.parent / 'logo.png')
 
     def __init__(self):
         self.styles = getSampleStyleSheet()
@@ -182,6 +190,15 @@ class PDFReportGenerator:
             textColor=TEXT_SECONDARY, leading=10,
             spaceAfter=0,
         ))
+        self.styles.add(ParagraphStyle(
+            name='CodeChangeBlock',
+            fontSize=8, fontName='Courier',
+            textColor=colors.HexColor('#0F2942'),
+            backColor=colors.HexColor('#EBF4FF'),
+            leftIndent=12, rightIndent=12,
+            spaceBefore=3, spaceAfter=4,
+            leading=12, borderPadding=6,
+        ))
 
     # ── Section divider ────────────────────────────────────
     def _section_line(self):
@@ -195,7 +212,7 @@ class PDFReportGenerator:
         badge = Table(
             [[Paragraph(
                 f'<font color="white"><b>{label}</b></font>'
-                f'<font color="rgba(255,255,255,0.7)">  ·  {count} issues</font>',
+                f'<font color="#CCCCCC">  ·  {count} issues</font>',
                 ParagraphStyle('badge', fontSize=11, fontName='Helvetica-Bold',
                                textColor=colors.white, leading=14),
             )]],
@@ -209,6 +226,192 @@ class PDFReportGenerator:
             ('ROUNDEDCORNERS', [6, 6, 6, 6]),
         ]))
         return badge
+
+    def _truncate(self, text: str, limit: int = 160) -> str:
+        """Trim to limit chars; prefer breaking at a sentence boundary when possible."""
+        if not text:
+            return ''
+        s = ' '.join(str(text).split())
+        if len(s) <= limit:
+            return s
+        # Try to break at the last sentence end before the limit
+        for sep in ('. ', '! ', '? '):
+            pos = s.rfind(sep, 0, limit - 1)
+            if pos != -1 and pos > limit // 2:
+                return s[:pos + 1]
+        return s[:limit - 1].rstrip() + '...'
+
+    def _verification_label(self, issue: dict) -> str:
+        status = issue.get('verification_status')
+        if not status:
+            return '—'
+
+        label = str(status).replace('_', ' ').title()
+        conf = issue.get('verification_confidence')
+        if conf is None:
+            return label
+
+        try:
+            conf_val = float(conf)
+            pct = round(conf_val * 100) if conf_val <= 1 else round(conf_val)
+            return f'{label} ({pct}%)'
+        except (TypeError, ValueError):
+            return label
+
+    def _issue_ai_fix_suggestion(self, issue: dict) -> str:
+        """Return per-issue AI fix text with a practical fallback for older reports."""
+        explicit = (
+            issue.get('ai_fix_suggestion')
+            or issue.get('fix_suggestion')
+            or issue.get('recommendation')
+            or issue.get('suggestion')
+        )
+        if explicit:
+            return str(explicit)
+
+        issue_text = f"{issue.get('type', '')} {issue.get('title', '')} {issue.get('tool_message', '')}".lower()
+        category = str(issue.get('category', '')).lower()
+
+        if 'xss' in issue_text or 'innerhtml' in issue_text:
+            return 'Replace unsafe HTML injection with textContent or sanitize user input before rendering.'
+        if 'sql' in issue_text and 'inject' in issue_text:
+            return 'Use prepared statements and strict input validation before database operations.'
+        if 'command' in issue_text and 'inject' in issue_text:
+            return 'Avoid shell command concatenation. Use argument arrays and allowlisted values.'
+        if 'buffer overflow' in issue_text:
+            return 'Add bounds checks for all reads/writes and switch to bounded APIs.'
+        if 'malloc' in issue_text and 'check' in issue_text:
+            return 'Check allocation results for NULL before dereferencing and handle failures safely.'
+        if 'missing tests' in issue_text or category == 'testing':
+            return 'Add focused unit tests for this code path and include edge-case/error scenarios.'
+        if category == 'performance':
+            return 'Profile this path and reduce repeated work by caching, batching, and simplifying loops.'
+
+        # Code quality — issue-type-specific fallbacks
+        if category in ('code_quality', 'quality'):
+            if 'console' in issue_text or 'debug' in issue_text or 'log statement' in issue_text:
+                return 'Remove console.log/debug statements before production. Use a structured logging library with configurable log levels instead.'
+            if 'loose equality' in issue_text or '==' in issue_text:
+                return 'Replace == with === (strict equality) to avoid unintended type coercion and subtle comparison bugs.'
+            if 'magic number' in issue_text or 'magic_number' in issue_text:
+                return 'Extract magic numbers into named constants or enums with descriptive names to improve readability and maintainability.'
+            if 'no_var' in issue_text or 'var declaration' in issue_text:
+                return 'Replace var with const or let to ensure block-scoping, prevent hoisting bugs, and enforce immutability where applicable.'
+            if 'unused' in issue_text:
+                return 'Remove unused variables, imports, and parameters to reduce dead code. Enable lint rules (no-unused-vars) to catch these automatically.'
+            if 'complex' in issue_text or 'complexity' in issue_text or 'long function' in issue_text:
+                return 'Break this function into smaller, single-purpose helpers. Aim for functions under 20 lines with one clear responsibility.'
+            if 'duplicate' in issue_text or 'duplication' in issue_text:
+                return 'Extract duplicated logic into a shared utility function. Apply the DRY principle to eliminate maintenance burden.'
+            if 'error handling' in issue_text or 'missing_error' in issue_text:
+                return 'Add explicit error handling with try/catch. Log errors with context and fail gracefully with a meaningful response.'
+            if 'null' in issue_text or 'undefined' in issue_text:
+                return 'Add null/undefined guards before accessing properties. Use optional chaining (?.) and nullish coalescing (??) where appropriate.'
+            if 'async' in issue_text or 'promise' in issue_text:
+                return 'Ensure all async operations are awaited and wrapped in error handling. Avoid unhandled promise rejections.'
+            if 'hardcoded' in issue_text or 'credential' in issue_text or 'secret' in issue_text:
+                return 'Move hardcoded values to environment variables or a config file. Never commit credentials or secrets to source control.'
+            if 'deprecated' in issue_text:
+                return 'Replace the deprecated API with the recommended modern alternative. Check the library migration guide for the correct replacement.'
+            if 'import' in issue_text or 'dependency' in issue_text:
+                return 'Remove unused imports and avoid wildcard imports. Ensure all dependencies are explicitly declared.'
+            return 'Extract shared logic into helper functions, add meaningful names, and enforce lint rules to prevent this pattern recurring.'
+
+        return 'Apply input validation and defensive checks, then add a regression test for this issue pattern.'
+
+    def _issue_ai_code_change(self, issue: dict) -> str:
+        """
+        Return the concrete code-level change snippet for an issue.
+        Prefers the pre-computed ai_code_change field from the report; falls back to
+        pattern-based snippet generation so older reports without the field still get output.
+        """
+        explicit = issue.get('ai_code_change', '')
+        if explicit:
+            return str(explicit)
+
+        issue_text = f"{issue.get('type', '')} {issue.get('title', '')} {issue.get('tool_message', '')}".lower()
+        category = str(issue.get('category', '')).lower()
+
+        if 'xss' in issue_text or 'innerhtml' in issue_text:
+            return (
+                "// Before:\nelement.innerHTML = userInput;\n"
+                "// After:\nelement.textContent = userInput;\n"
+                "// Or: element.innerHTML = DOMPurify.sanitize(userInput);"
+            )
+        if 'sql' in issue_text and 'inject' in issue_text:
+            return (
+                "# Before:\ncursor.execute(f\"SELECT * FROM t WHERE id={uid}\")\n"
+                "# After:\ncursor.execute(\"SELECT * FROM t WHERE id = %s\", (uid,))"
+            )
+        if 'command' in issue_text and 'inject' in issue_text:
+            return (
+                "# Before:\nsubprocess.run(f\"ls {path}\", shell=True)\n"
+                "# After:\nsubprocess.run([\"ls\", path], shell=False)"
+            )
+        if 'buffer overflow' in issue_text:
+            return (
+                "// Before: strcpy(buf, input);\n"
+                "// After:\nstrncpy(buf, input, sizeof(buf) - 1);\nbuf[sizeof(buf) - 1] = '\\0';"
+            )
+        if 'malloc' in issue_text and 'check' in issue_text:
+            return (
+                "// Before: int *p = malloc(n*sizeof(int)); p[0]=val;\n"
+                "// After:\nint *p = malloc(n * sizeof(int));\nif (!p) { return -1; }\np[0] = val;"
+            )
+        if 'missing tests' in issue_text or category == 'testing':
+            return (
+                "def test_<function_name>():\n"
+                "    result = <function_under_test>(valid_input)\n"
+                "    assert result == expected_value\n"
+                "    with pytest.raises(ValueError):\n"
+                "        <function_under_test>(invalid_input)"
+            )
+        if category == 'performance':
+            return (
+                "# Before: for item in items: process(item, expensive_fn())\n"
+                "# After:\ncached = expensive_fn()\nfor item in items:\n    process(item, cached)"
+            )
+        if category in ('code_quality', 'quality'):
+            if 'console' in issue_text or 'debug' in issue_text or 'log statement' in issue_text:
+                return (
+                    "// Before:\nconsole.log('debug:', data);\n"
+                    "// After:\nimport logger from './logger';\nlogger.debug('debug:', data);"
+                )
+            if 'loose equality' in issue_text or '==' in issue_text:
+                return (
+                    "// Before:\nif (value == null) { ... }\n"
+                    "// After (strict equality):\nif (value === null || value === undefined) { ... }"
+                )
+            if 'magic number' in issue_text:
+                return (
+                    "// Before:\nif (retries > 3) { ... }\n"
+                    "// After:\nconst MAX_RETRIES = 3;\nif (retries > MAX_RETRIES) { ... }"
+                )
+            if 'no_var' in issue_text or 'var declaration' in issue_text:
+                return (
+                    "// Before:\nvar count = 0;\n"
+                    "// After:\nlet count = 0;  // or const if never reassigned"
+                )
+            if 'unused' in issue_text:
+                return (
+                    "// Before:\nfunction process(data, _unused) { return data; }\n"
+                    "// After:\nfunction process(data) { return data; }"
+                )
+            if 'error handling' in issue_text or 'missing_error' in issue_text:
+                return (
+                    "// Before:\nasync function load() { return await api.get('/data'); }\n"
+                    "// After:\nasync function load() {\n    try { return await api.get('/data'); }\n    catch (err) { logger.error(err); throw err; }\n}"
+                )
+            return (
+                "# Before:\ndef process(data): ...40+ lines...\n"
+                "# After:\ndef _validate(data): ...\ndef _transform(data): ...\ndef process(data):\n    _validate(data)\n    return _transform(data)"
+            )
+        return (
+            "# Validate inputs at the entry point:\ndef handle(raw_input):\n"
+            "    if not isinstance(raw_input, str) or not raw_input.strip():\n"
+            "        raise ValueError(\"Invalid input\")\n"
+            "    # proceed with validated input"
+        )
 
     # ── Main generate ──────────────────────────────────────
     def generate_pdf(self, report_data: dict, output_path: str):
@@ -288,6 +491,21 @@ class PDFReportGenerator:
         except Exception:
             formatted_date = analysis_date
         version = metadata.get('codeguardian_version', '1.0.0')
+
+        # Logo above the banner (centered, max height 0.9 inch)
+        import os as _os
+        if _os.path.isfile(self._LOGO_PATH):
+            try:
+                logo = Image(self._LOGO_PATH)
+                max_h = 0.9 * inch
+                scale = min(1.0, max_h / logo.drawHeight) if logo.drawHeight else 1.0
+                logo.drawWidth = logo.drawWidth * scale
+                logo.drawHeight = logo.drawHeight * scale
+                logo.hAlign = 'CENTER'
+                elements.append(logo)
+                elements.append(Spacer(1, 0.2 * inch))
+            except Exception:
+                pass  # silently skip if logo can't be loaded
 
         # Dark hero banner as table
         banner_data = [[
@@ -397,6 +615,45 @@ class PDFReportGenerator:
 
         t.setStyle(TableStyle(style_cmds))
         elements.append(t)
+
+        # AI review summary (from ReviewAgent, stored under report_data["review"])
+        review = report_data.get('review') or {}
+        risk_summary = _strip_markdown(str(review.get('risk_summary') or '').strip())
+        if risk_summary:
+            max_len = 280
+            truncated = risk_summary if len(risk_summary) <= max_len else risk_summary[:max_len - 1] + '…'
+            elements.append(Spacer(1, 0.15 * inch))
+            elements.append(Paragraph('AI Review Summary', self.styles['SubHeader']))
+            elements.append(Paragraph(_esc(truncated), self.styles['BodyText2']))
+
+        verification = (report_data.get('summary', {}) or {}).get('verification') or {}
+        if verification:
+            elements.append(Spacer(1, 0.18 * inch))
+            elements.append(Paragraph('Verification Breakdown', self.styles['SubHeader']))
+
+            ver_rows = [
+                ['Status', 'Count', 'Meaning'],
+                ['Confirmed', str(verification.get('confirmed', 0)), 'High confidence true positives'],
+                ['Likely', str(verification.get('likely', 0)), 'Likely real issues, should be reviewed soon'],
+                ['Uncertain', str(verification.get('uncertain', 0)), 'Needs manual validation'],
+                ['False Positive', str(verification.get('false_positive', 0)), 'Likely not actionable'],
+            ]
+
+            ver_table = Table(ver_rows, colWidths=[1.6 * inch, 0.9 * inch, 4.3 * inch])
+            ver_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#0E7490')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('ALIGN', (1, 0), (1, -1), 'CENTER'),
+                ('TOPPADDING', (0, 0), (-1, 0), 8),
+                ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
+                ('ROWBACKGROUNDS', (0, 1), (-1, -1), [BG_LIGHT, BG_CARD]),
+                ('GRID', (0, 0), (-1, -1), 0.5, DIVIDER),
+                ('LEFTPADDING', (0, 0), (-1, -1), 10),
+                ('TOPPADDING', (0, 1), (-1, -1), 7),
+                ('BOTTOMPADDING', (0, 1), (-1, -1), 7),
+            ]))
+            elements.append(ver_table)
         return elements
 
     # ═══════════════════════════════════════════════════════
@@ -583,7 +840,8 @@ class PDFReportGenerator:
                 Paragraph('File', hdr_style),
                 Paragraph('Line', hdr_style),
                 Paragraph('Issue', hdr_style),
-                Paragraph('Verified', hdr_style),
+                Paragraph('Verification', hdr_style),
+                Paragraph('AI Fix Suggestion', hdr_style),
             ]]
 
             SEV_HEX = {
@@ -598,7 +856,8 @@ class PDFReportGenerator:
                 fp    = Path(issue.get('file_path', '')).name or issue.get('file', '') or '—'
                 ln    = str(issue.get('line_number', issue.get('line', '')) or '—')
                 title = (issue.get('title') or issue.get('type') or 'Unknown')[:50]
-                ver   = (issue.get('verification_status') or '—').replace('_', ' ').title()
+                ver   = self._verification_label(issue)
+                fix   = self._issue_ai_fix_suggestion(issue)
                 sev_hex = SEV_HEX.get(sev, '#6B7280')
 
                 table_rows.append([
@@ -611,11 +870,12 @@ class PDFReportGenerator:
                     Paragraph(ln, cell_style),
                     Paragraph(_esc(title), cell_style),
                     Paragraph(_esc(ver), cell_style),
+                    Paragraph(_format_llm_text(fix), cell_style),
                 ])
 
             t = Table(
                 table_rows,
-                colWidths=[0.3*inch, 0.8*inch, 1.5*inch, 0.4*inch, 2.9*inch, 0.9*inch],
+                colWidths=[0.3*inch, 0.8*inch, 1.2*inch, 0.4*inch, 1.45*inch, 0.9*inch, 1.75*inch],
             )
             style_cmds = [
                 ('BACKGROUND',    (0, 0), (-1, 0),  fg),
@@ -656,9 +916,54 @@ class PDFReportGenerator:
         ))
         elements.append(self._section_line())
 
-        for idx, issue in enumerate(critical_issues[:20], 1):
-            elements.append(KeepTogether(self._format_issue(issue, idx, 'CRITICAL')))
-            elements.append(Spacer(1, 0.15 * inch))
+        hdr_style = ParagraphStyle(
+            'CritHdr', fontSize=9, fontName='Helvetica-Bold',
+            textColor=colors.white, leading=12,
+        )
+        table_rows = [[
+            Paragraph('#', hdr_style),
+            Paragraph('File', hdr_style),
+            Paragraph('Line', hdr_style),
+            Paragraph('Issue', hdr_style),
+            Paragraph('Description', hdr_style),
+            Paragraph('Verification', hdr_style),
+            Paragraph('AI Fix', hdr_style),
+        ]]
+        for idx, issue in enumerate(critical_issues[:30], 1):
+            fp  = Path(issue.get('file_path', '')).name or issue.get('file', '')
+            ln  = str(issue.get('line_number', issue.get('line', '')) or '')
+            itype = _esc((issue.get('type', issue.get('title', 'Unknown')))[:40])
+            desc  = _esc(self._truncate(issue.get('tool_message', '') or '', 120))
+            ver   = _esc(self._verification_label(issue))
+            fix   = _format_llm_text(self._issue_ai_fix_suggestion(issue))
+            table_rows.append([
+                Paragraph(str(idx), self.styles['TableCell']),
+                Paragraph(_esc(str(fp)), self.styles['TableCellMono']),
+                Paragraph(ln, self.styles['TableCell']),
+                Paragraph(itype, self.styles['TableCell']),
+                Paragraph(desc, self.styles['TableCell']),
+                Paragraph(ver, self.styles['TableCell']),
+                Paragraph(fix, self.styles['TableCell']),
+            ])
+
+        col_w = [0.28*inch, 1.05*inch, 0.4*inch, 1.15*inch, 1.5*inch, 0.75*inch, 1.67*inch]
+        t = Table(table_rows, colWidths=col_w, repeatRows=1)
+        t.setStyle(TableStyle([
+            ('BACKGROUND',    (0, 0), (-1, 0),  SEV_ACCENT['CRITICAL']),
+            ('TEXTCOLOR',     (0, 0), (-1, 0),  colors.white),
+            ('TOPPADDING',    (0, 0), (-1, 0),  8),
+            ('BOTTOMPADDING', (0, 0), (-1, 0),  8),
+            ('TOPPADDING',    (0, 1), (-1, -1), 6),
+            ('BOTTOMPADDING', (0, 1), (-1, -1), 6),
+            ('LEFTPADDING',   (0, 0), (-1, -1), 6),
+            ('RIGHTPADDING',  (0, 0), (-1, -1), 6),
+            ('VALIGN',        (0, 0), (-1, -1), 'TOP'),
+            ('ALIGN',         (0, 0), (0, -1),  'CENTER'),
+            ('ALIGN',         (2, 0), (2, -1),  'CENTER'),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [BG_LIGHT, SEV_BG['CRITICAL']]),
+            ('GRID',          (0, 0), (-1, -1), 0.5, DIVIDER),
+        ]))
+        elements.append(t)
         return elements
 
     # ═══════════════════════════════════════════════════════
@@ -702,21 +1007,28 @@ class PDFReportGenerator:
                 Paragraph('Line', hdr_style),
                 Paragraph('Issue Type', hdr_style),
                 Paragraph('Description', hdr_style),
+                Paragraph('Verification', hdr_style),
+                Paragraph('AI Fix', hdr_style),
             ]]
-            for idx, issue in enumerate(sev_issues[:15], 1):
-                fp = Path(issue.get('file_path', '')).name or issue.get('file', '')
-                ln = str(issue.get('line_number', issue.get('line', '')))
+            for idx, issue in enumerate(sev_issues[:20], 1):
+                fp    = Path(issue.get('file_path', '')).name or issue.get('file', '')
+                ln    = str(issue.get('line_number', issue.get('line', '')) or '')
                 itype = issue.get('type', issue.get('title', 'Unknown'))[:40]
-                desc_raw = issue.get('description', issue.get('tool_message', '')) or ''
+                # Use tool_message for Description — short, accurate, no LLM padding
+                desc_raw = issue.get('tool_message', '') or issue.get('description', '') or ''
+                ver   = self._verification_label(issue)
+                fix   = self._issue_ai_fix_suggestion(issue)
                 table_rows.append([
                     Paragraph(str(idx), self.styles['TableCell']),
                     Paragraph(_esc(str(fp)), self.styles['TableCellMono']),
                     Paragraph(ln, self.styles['TableCell']),
                     Paragraph(_esc(itype), self.styles['TableCell']),
-                    Paragraph(_format_llm_text(desc_raw), self.styles['TableCell']),
+                    Paragraph(_esc(self._truncate(desc_raw, 120)), self.styles['TableCell']),
+                    Paragraph(_esc(ver), self.styles['TableCell']),
+                    Paragraph(_format_llm_text(fix), self.styles['TableCell']),
                 ])
 
-            col_w = [0.3 * inch, 1.4 * inch, 0.45 * inch, 1.55 * inch, 3.1 * inch]
+            col_w = [0.28 * inch, 1.05 * inch, 0.4 * inch, 1.15 * inch, 1.5 * inch, 0.75 * inch, 1.67 * inch]
             t = Table(table_rows, colWidths=col_w, repeatRows=1)
             t.setStyle(TableStyle([
                 ('BACKGROUND', (0, 0), (-1, 0), SEV_ACCENT.get(sev, BRAND)),
@@ -729,6 +1041,7 @@ class PDFReportGenerator:
                 ('VALIGN', (0, 0), (-1, -1), 'TOP'),
                 ('ALIGN', (0, 0), (0, -1), 'CENTER'),
                 ('ALIGN', (2, 0), (2, -1), 'CENTER'),
+                ('ALIGN', (5, 0), (5, -1), 'CENTER'),
                 ('ROWBACKGROUNDS', (0, 1), (-1, -1),
                  [BG_LIGHT, SEV_BG[sev]]),
                 ('GRID', (0, 0), (-1, -1), 0.5, DIVIDER),
@@ -736,20 +1049,12 @@ class PDFReportGenerator:
             ]))
             elements.append(t)
 
-            if len(sev_issues) > 15:
+            if len(sev_issues) > 20:
                 elements.append(Paragraph(
-                    f'<i>... and {len(sev_issues) - 15} more {sev} issues</i>',
+                    f'<i>... and {len(sev_issues) - 20} more {sev} issues</i>',
                     self.styles['BodyMuted'],
                 ))
             elements.append(Spacer(1, 0.2 * inch))
-
-            # Detailed view of top issues
-            for idx, issue in enumerate(sev_issues[:8], 1):
-                elements.append(KeepTogether(self._format_issue(issue, idx, sev)))
-                elements.append(Spacer(1, 0.1 * inch))
-
-            if sev in ('CRITICAL', 'HIGH') and len(sev_issues) > 8:
-                elements.append(PageBreak())
 
         return elements
 
@@ -798,13 +1103,36 @@ class PDFReportGenerator:
                 self.styles['ExplanationText'],
             ))
 
-        # Fix suggestion
-        fix = issue.get('fix_suggestion') or issue.get('recommendation') or ''
+        # Verification details
+        ver_label = self._verification_label(issue)
+        if ver_label != '—':
+            ver_reason = issue.get('verification_reason', '')
+            ver_text = f'<b>Verification:</b> {_esc(ver_label)}'
+            if ver_reason:
+                ver_text += f' — {_format_llm_text(ver_reason)}'
+            elements.append(Paragraph(ver_text, self.styles['BodyMuted']))
+
+        # Fix suggestion (always include an AI fix recommendation)
+        fix = self._issue_ai_fix_suggestion(issue)
         if fix:
             elements.append(Paragraph(
-                f'<b>Fix:</b> {_format_llm_text(fix)}',
+                f'<b>AI Fix Suggestion:</b> {_format_llm_text(fix)}',
                 self.styles['SuggestionText'],
             ))
+
+        # Concrete code change (monospace block)
+        code_change = self._issue_ai_code_change(issue)
+        if code_change:
+            elements.append(Paragraph(
+                '<font color="#1D4ED8"><b>AI Code Change:</b></font>',
+                self.styles['BodyMuted'],
+            ))
+            # Render each line separately to preserve newlines in the code block
+            for line in code_change.split('\n'):
+                elements.append(Paragraph(
+                    _esc(line) if line.strip() else '&#160;',
+                    self.styles['CodeChangeBlock'],
+                ))
 
         # Wrap in a table to give colored left‑border
         inner = []
