@@ -24,14 +24,12 @@
 \begin{document}
 
 %%% ---- Title ---- %%%
-\title{CodeGuardian: A Multi-Agent AI System for Comprehensive Code Review and Security Analysis}
+\title{CodeGuardian: A Hybrid Multi-Agent Framework for Deter\-ministic Vulnerability Detection and LLM-Augmented Code Review}
 
 %%% ---- Authors ---- %%%
 \author{Sainadth Pagadala}
 \affiliation{%
   \institution{Texas A\&M University -- Corpus Christi}
-  \department{Department of Computer Science}
-  \streetaddress{College of Engineering and Computer Science}
   \city{Corpus Christi}
   \state{Texas}
   \country{USA}
@@ -41,8 +39,6 @@
 \author{Isha Rakeshkumar Pathak}
 \affiliation{%
   \institution{Texas A\&M University -- Corpus Christi}
-  \department{Department of Computer Science}
-  \streetaddress{College of Engineering and Computer Science}
   \city{Corpus Christi}
   \state{Texas}
   \country{USA}
@@ -52,8 +48,6 @@
 \author{Suhas Shekhar Deore}
 \affiliation{%
   \institution{Texas A\&M University -- Corpus Christi}
-  \department{Department of Computer Science}
-  \streetaddress{College of Engineering and Computer Science}
   \city{Corpus Christi}
   \state{Texas}
   \country{USA}
@@ -64,9 +58,6 @@
 \begin{abstract}
 Modern software systems are growing in scale and complexity, making manual code review increasingly insufficient for ensuring security, quality, and performance. Existing automated analysis tools address individual dimensions in isolation, producing fragmented results with high false-positive rates and lacking contextual understanding. In this paper, we present \textbf{CodeGuardian}, a multi-agent AI system that coordinates four specialized analysis agents---Security, Code Quality, Performance, and Test Coverage---to deliver comprehensive, context-aware code review. CodeGuardian integrates established static analysis tools (Bandit, Semgrep, Pylint, Radon, Coverage.py) with Large Language Model (LLM)-powered explanations via the Groq API to generate actionable, human-readable recommendations. The system supports 15+ programming languages and provides a production-ready platform featuring a React-based web interface, RESTful API, and GitHub Actions CI/CD integration. We define two primary research questions: (1)~How can a multi-agent architecture effectively coordinate specialized code analysis agents to produce comprehensive recommendations? and (2)~To what extent does augmenting static analysis with LLM-generated explanations improve the actionability of code review results? This paper presents our introduction and a survey of related work spanning LLM-based vulnerability detection, static analysis, multi-agent systems, and DevSecOps practices.
 \end{abstract}
-
-%%% ---- Keywords ---- %%%
-\keywords{multi-agent systems, code review, static analysis, security vulnerability detection, large language models, DevSecOps, software quality assurance}
 
 \maketitle
 
@@ -91,14 +82,16 @@ To address these limitations, we present \textbf{CodeGuardian}, a multi-agent AI
 To guide our research, we define the following research questions:
 
 \begin{itemize}
-    \item \textbf{RQ1:} How can a multi-agent architecture effectively coordinate specialized code analysis agents to produce comprehensive, conflict-aware recommendations across security, quality, performance, and testing dimensions?
-    \item \textbf{RQ2:} To what extent does augmenting static analysis findings with LLM-generated explanations improve the actionability and developer comprehension of code review results compared to traditional static analysis tools alone?
-    \item \textbf{RQ3:} How does context-aware severity assessment---adjusting priorities based on project type and criticality---impact the relevance of generated code review recommendations?
+    \item \textbf{RQ1:} How can a multi-agent architecture effectively coordinate specialized code analysis agents to produce comprehensive, conflict-aware recommendations across security, quality, per\-form\-ance, and testing dimensions? This question investigates whether agent specialization paired with a reconciling orchestrator yields more complete and consistent detection coverage than single-tool or monolithic-agent baselines. A key sub-question is how cross-dimensional conflicts---such as a security hardening suggestion that degrades runtime performance---are detected and resolved without requiring manual developer intervention. We evaluate this through detection coverage ratios, conflict-detection rates, and analysis throughput on repositories of varying size.
+
+    \item \textbf{RQ2:} To what extent does augmenting static analysis findings with LLM-generated explanations improve the action\-abil\-ity and developer comprehension of code review results compared to traditional static analysis tools alone? Static analysis tools commonly produce terse, context-free warnings that developers struggle to interpret and act upon~\cite{johnson2013don}. We hypothesize that natural-language explanations and targeted fix suggestions reduce triage effort, lower perceived false-positive burden, and increase fix-acceptance rates---outcomes we measure through Likert-scale developer study ratings comparing augmented versus raw tool output on identical finding sets.
+
+    \item \textbf{RQ3:} How does context-aware severity assessment---adjusting priorities based on project type and criticality---impact the relevance of generated code review recom\-men\-da\-tions? A hardcoded credential carries materially different risk in a medical device than in a local development utility, yet all existing tools assign fixed severity regardless of deployment context. We seek to quantify whether context-adjusted severity rankings correlate more closely with expert developer expectations across five project categories (web application, API service, data pipeline, ML project, CLI tool) than fixed-severity baselines, and whether reduced irrelevant warnings measurably lower developer alert fatigue.
 \end{itemize}
 
 A careful analysis of the strengths and weaknesses of existing methods reveals both opportunities and challenges. On the positive side, static analysis tools such as Bandit, Pylint, and Semgrep offer deterministic, reproducible detection of known vulnerability patterns with zero computational cost, and they can be easily integrated into CI/CD pipelines~\cite{sadowski2018lessons}. LLM-based approaches contribute powerful semantic understanding, the ability to explain issues in natural language, and flexibility across programming languages~\cite{ye2024large, li2024enhancing}. Multi-agent systems have demonstrated that role-based specialization and structured coordination yield higher-quality outcomes than monolithic approaches~\cite{qian2024chatdev, hong2024metagpt}. On the negative side, static analysis tools suffer from high false-positive rates (30--50\%)~\cite{habib2018many}, produce cryptic output that developers struggle to act upon~\cite{johnson2013don}, and each tool addresses only a single quality dimension. LLM-based approaches are prone to hallucination, lack deterministic guarantees, and incur significant computational cost when used as primary detection engines~\cite{pearce2023examining}. Existing multi-agent systems focus exclusively on code \emph{generation} rather than code \emph{review}, leaving a critical gap in the literature.
 
-CodeGuardian addresses these shortcomings through a novel hybrid multi-agent architecture that systematically combines the strengths of each paradigm while mitigating their individual weaknesses. By using static analysis tools for deterministic detection and reserving LLMs exclusively for explanation generation and severity contextualization, CodeGuardian avoids the hallucination risks of pure LLM-based detection while dramatically improving the actionability of static analysis output. The multi-agent decomposition enables specialized depth in each quality dimension---security, code quality, performance, and test coverage---that no single-agent or single-tool approach can achieve. Furthermore, the system's context-aware severity assessment adjusts priorities based on project type and criticality, directly addressing the one-size-fits-all limitation identified across all existing approaches.
+CodeGuardian addresses these shortcomings through a novel hybrid multi-agent architecture that systematically combines the strengths of each paradigm while mitigating their individual weaknesses. By using static analysis tools for deterministic detection and reserving LLMs exclusively for explanation generation and severity con\-tex\-tu\-al\-iza\-tion, CodeGuardian avoids the hallucination risks of pure LLM-based detection while dramatically improving the actionability of static analysis output. The multi-agent decomposition enables specialized depth in each quality dimension---security, code quality, performance, and test coverage---that no single-agent or single-tool approach can achieve. Furthermore, the system's context-aware severity assessment adjusts priorities based on project type and criticality, directly addressing the one-size-fits-all limitation identified across all existing approaches.
 
 The key contributions of this work are as follows:
 \begin{enumerate}
@@ -127,14 +120,14 @@ Pearce et al.~\cite{pearce2023examining} conducted a comprehensive evaluation of
 
 Thapa et al.~\cite{thapa2022transformer} investigated the application of transformer-based language models, including CodeBERT, RoBERTa, and GPT-2, for binary vulnerability classification in source code. Their approach involved fine-tuning these pre-trained models on datasets of vulnerable and non-vulnerable code functions, achieving state-of-the-art precision in vulnerability detection. The study demonstrated that transformer architectures could capture complex code semantics beyond the capabilities of traditional pattern-matching tools. CodeGuardian's use of LLMs for code understanding shares a similar motivation of leveraging deep learning to enhance code analysis. However, Thapa et al.'s approach requires substantial training data for fine-tuning, whereas CodeGuardian uses off-the-shelf LLMs (LLaMA 3.1 via Groq) in a zero-shot or few-shot configuration, eliminating the need for labeled vulnerability datasets. Furthermore, their work focuses exclusively on vulnerability classification without providing multi-dimensional analysis across quality, performance, and testing concerns.
 
-Li et al.~\cite{li2024enhancing} presented a comprehensive study on leveraging LLMs for both vulnerability detection and automated repair, evaluating models across a diverse set of real-world vulnerability benchmarks. Their findings highlighted that LLMs performed particularly well when provided with contextual information about the codebase, such as function dependencies and data flow patterns. CodeGuardian adopts a similar philosophy of providing context to the LLM through its context detection module, which identifies project type, file purpose, and criticality level before generating explanations. However, Li et al.'s system operates as a single monolithic agent, lacking CodeGuardian's multi-agent coordination that allows specialized analysis across different quality dimensions simultaneously.
+Li et al.~\cite{li2024enhancing} presented a comprehensive study on leveraging LLMs for both vulnerability detection and automated repair, evaluating models across a diverse set of real-world vulnerability benchmarks. Their findings highlighted that LLMs performed particularly well when provided with contextual information about the codebase, such as function dependencies and data flow patterns. CodeGuardian adopts a similar philosophy of providing context to the LLM through its context detection module, which identifies project type, file purpose, and criticality level before generating explanations. However, Li et al.'s system operates as a single monolithic agent, lacking CodeGuardian's multi-agent coordination that allows specialized analysis across different quality dimensions si\-mul\-ta\-neous\-ly.
 
 Ye et al.~\cite{ye2024large} conducted a systematic evaluation of large language models for code-related tasks, including code understanding, generation, and analysis. Their study compared multiple state-of-the-art models across standardized benchmarks and found that model performance varies significantly based on the specific code task, programming language, and prompting strategy. This work provides important empirical evidence supporting CodeGuardian's architectural decision to use LLMs as an augmentation layer rather than the primary analysis engine. While Ye et al. focused on benchmarking LLM capabilities across general code tasks, CodeGuardian applies these insights in a practical system that pairs LLM strengths (contextual understanding, explanation generation) with static analysis strengths (deterministic detection, known-pattern matching) for a robust hybrid approach.
 
 %% ---- 2.2 Static Analysis ---- %%
 \subsection{Static Analysis and Automated Code Review}
 
-Static analysis has been a cornerstone of automated software quality assurance for decades, with tools ranging from simple linters to sophisticated interprocedural analyzers.
+Static analysis has been a cornerstone of automated software quality assurance for decades, with tools ranging from simple linters to sophisticated inter\-pro\-ced\-ural analyzers.
 
 Sadowski et al.~\cite{sadowski2018lessons} documented the lessons learned from building and deploying static analysis tools at Google, providing invaluable insights into the practical challenges of large-scale automated code review. Their key findings include the importance of low false-positive rates for developer adoption, the need for actionable and context-specific warnings, and the value of integrating analysis into the developer's existing workflow. Notably, Google eventually deprecated standalone analysis tools in favor of deeply integrated review-time checks that provide findings precisely when developers need them. CodeGuardian aligns with these principles by prioritizing actionable findings with LLM-generated explanations and by offering CI/CD integration through GitHub Actions for workflow-embedded analysis. However, while Google's approach was optimized for a single organization's internal toolchain, CodeGuardian is designed as a general-purpose, open-source platform suitable for diverse development teams and technology stacks.
 
@@ -162,9 +155,9 @@ Islam and Bhatt~\cite{islam2024mapcoder} introduced MapCoder, a multi-agent syst
 
 The integration of security practices into DevOps workflows---commonly known as DevSecOps---has become increasingly critical as organizations adopt continuous integration and deployment.
 
-Shen et al.~\cite{shen2024anything} conducted a comprehensive characterization of in-the-wild jailbreak prompts targeting Large Language Models, cataloging attack strategies and evaluating their effectiveness across multiple LLM families. Their work demonstrated that LLMs remain vulnerable to adversarial manipulation, with significant implications for systems that rely on LLMs for security-critical tasks. This research is highly relevant to CodeGuardian's design, as it highlights the risks of over-reliance on LLMs for security analysis. CodeGuardian mitigates these risks through its hybrid architecture: static analysis tools provide the primary, deterministic vulnerability detection, while LLMs are constrained to an explanation and advisory role---reducing the impact of potential LLM manipulation or hallucination on security findings.
+Shen et al.~\cite{shen2024anything} conducted a comprehensive char\-ac\-ter\-iza\-tion of in-the-wild jailbreak prompts targeting Large Language Models, cataloging attack strategies and evaluating their effectiveness across multiple LLM families. Their work demonstrated that LLMs remain vulnerable to adversarial manipulation, with significant implications for systems that rely on LLMs for security-critical tasks. This research is highly relevant to CodeGuardian's design, as it highlights the risks of over-reliance on LLMs for security analysis. CodeGuardian mitigates these risks through its hybrid architecture: static analysis tools provide the primary, deterministic vulnerability detection, while LLMs are constrained to an explanation and advisory role---reducing the impact of potential LLM manipulation or hallucination on security findings.
 
-Sun et al.~\cite{sun2023enhanced} proposed an enhanced vulnerability detection approach using a heterogeneous encoding ensemble that combines multiple code representation techniques---abstract syntax trees (ASTs), control flow graphs (CFGs), and token sequences---to improve detection accuracy beyond what any single representation achieves. Their ensemble methodology demonstrated improved precision and recall across diverse vulnerability types. CodeGuardian shares this ensemble philosophy of combining multiple analysis techniques for improved results. However, while Sun et al. focus on ML-based encoding techniques for vulnerability classification, CodeGuardian implements its ensemble approach at the tool and agent level, integrating multiple established static analyzers with LLM-powered explanations for a practically deployable system.
+Sun et al.~\cite{sun2023enhanced} proposed an enhanced vulnerability detection approach using a het\-ero\-ge\-neous encoding ensemble that combines multiple code representation techniques---abstract syntax trees (ASTs), control flow graphs (CFGs), and token sequences---to improve detection accuracy beyond what any single representation achieves. Their ensemble methodology demonstrated improved precision and recall across diverse vulnerability types. CodeGuardian shares this ensemble philosophy of combining multiple analysis techniques for improved results. However, while Sun et al. focus on ML-based encoding techniques for vulnerability classification, CodeGuardian implements its ensemble approach at the tool and agent level, integrating multiple established static analyzers with LLM-powered explanations for a practically deployable system.
 
 Xu et al.~\cite{xu2024enhancing} addressed the critical challenge of detecting 1-day vulnerabilities in third-party library reuse through code patch analysis. Their approach analyzes security patches released for known vulnerabilities and identifies codebases that have not yet applied these patches, enabling proactive vulnerability management. This work addresses a dimension of software security---supply chain vulnerability---that is complementary to CodeGuardian's source code analysis capabilities. While CodeGuardian focuses on detecting vulnerabilities within the application code itself through static analysis and LLM-powered review, Xu et al.'s approach examines the dependency chain. Future versions of CodeGuardian could integrate similar patch analysis techniques to extend its coverage to supply chain security concerns.
 
@@ -205,7 +198,7 @@ Shah et al.~\cite{shah2024stackeval} & -- & \checkmark & -- & -- & \checkmark & 
 \end{tabular}
 \end{table*}
 
-As shown in Table~\ref{tab:related-summary}, none of the existing approaches simultaneously address all six dimensions: multi-agent coordination, LLM integration, static analysis tooling, multi-dimensional analysis (security, quality, performance, testing), multi-language support, and CI/CD pipeline integration. CodeGuardian is uniquely positioned at the intersection of these capabilities, combining the strengths of established static analysis tools with LLM-powered explanations within a coordinated multi-agent framework that is production-ready and developer-friendly.
+As shown in Table~\ref{tab:related-summary}, none of the existing approaches si\-mul\-ta\-neous\-ly address all six dimensions: multi-agent coordination, LLM integration, static analysis tooling, multi-dimensional analysis (security, quality, performance, testing), multi-language support, and CI/CD pipeline integration. CodeGuardian is uniquely positioned at the intersection of these capabilities, combining the strengths of established static analysis tools with LLM-powered explanations within a coordinated multi-agent framework that is production-ready and developer-friendly.
 
 %%%========================================================================
 %%% SECTION 3: PROPOSED WORK
@@ -229,68 +222,142 @@ This approach directly solves the fragmentation problem by coordinating multiple
 
 Figure~\ref{fig:architecture} presents the layered architecture of CodeGuardian. The system is organized into five distinct layers: the Presentation Layer, the API and Orchestration Layer, the Agent Layer, the Static Analyzer Layer, and the LLM Enhancement Layer. Each layer has well-defined interfaces to the layers above and below it, enabling modular development and independent testing of components.
 
-\begin{figure}[h]
+\begin{figure*}[t]
 \centering
-\resizebox{\columnwidth}{!}{%
 \begin{tikzpicture}[%
-    node distance=0.4cm,
-    every node/.style={font=\footnotesize},
-    layer/.style={draw, rounded corners, minimum width=6.8cm, minimum height=0.7cm, align=center, thick},
-    agent/.style={draw, rounded corners, minimum width=1.5cm, minimum height=0.6cm, align=center, fill=blue!12},
-    tool/.style={draw, rounded corners, minimum width=1.3cm, minimum height=0.5cm, align=center, fill=green!12},
-    llm/.style={draw, rounded corners, minimum width=6.8cm, minimum height=0.6cm, align=center, fill=orange!15},
-    arr/.style={-{Stealth[length=2mm]}, thick}
+    node distance=0.45cm,
+    every node/.style={font=\small},
+    layer/.style={draw, rounded corners, minimum width=14.5cm, minimum height=0.78cm,
+                  align=center, thick},
+    agent/.style={draw, rounded corners, minimum width=2.9cm, minimum height=0.7cm,
+                  align=center, fill=blue!12, thick},
+    tool/.style={draw, rounded corners, minimum width=1.6cm, minimum height=0.55cm,
+                 align=center, fill=green!12, font=\footnotesize},
+    llm/.style={draw, rounded corners, minimum width=14.5cm, minimum height=0.7cm,
+                align=center, fill=orange!15, thick},
+    arr/.style={-{Stealth[length=2.5mm]}, thick}
 ]
 
-% Presentation Layer
-\node[layer, fill=gray!10] (pres) {\textbf{Presentation Layer}: React Web UI \textbar\ CLI \textbar\ GitHub Actions CI/CD};
+%% Horizontal layers (stacked vertically)
+\node[layer, fill=gray!10] (pres) at (0,0)
+    {\textbf{Presentation Layer}:\quad React Web UI \quad|\quad CLI \quad|\quad GitHub Actions CI/CD};
 
-% API Layer
-\node[layer, fill=yellow!10, below=of pres] (api) {\textbf{API \& Orchestration Layer}: FastAPI Backend + Analysis Runner};
+\node[layer, fill=yellow!10, below=0.4cm of pres] (api)
+    {\textbf{API \& Orchestration Layer}: FastAPI Backend + \texttt{AnalysisRunner}};
 
-% Context Detection
-\node[layer, fill=cyan!10, below=of api] (ctx) {\textbf{Context Detection}: Language $\cdot$ Framework $\cdot$ Project Type $\cdot$ Criticality};
+\node[layer, fill=cyan!10, below=0.4cm of api] (ctx)
+    {\textbf{Context Detection}: Language $\cdot$ Framework $\cdot$ Project Type $\cdot$ Criticality};
 
-% Agent boxes
-\node[agent, below=0.5cm of ctx, xshift=-2.6cm] (sec) {Security\\Agent};
-\node[agent, right=0.15cm of sec] (qual) {Quality\\Agent};
-\node[agent, right=0.15cm of qual] (perf) {Performance\\Agent};
-\node[agent, right=0.15cm of perf] (cov) {Coverage\\Agent};
+%% Four agents, evenly spaced
+\node[agent, below=0.65cm of ctx, xshift=-5.25cm] (sec)  {Security\\Agent};
+\node[agent, below=0.65cm of ctx, xshift=-1.75cm] (qual) {Quality\\Agent};
+\node[agent, below=0.65cm of ctx, xshift= 1.75cm] (perf) {Performance\\Agent};
+\node[agent, below=0.65cm of ctx, xshift= 5.25cm] (cov)  {Coverage\\Agent};
 
-% Tools row
-\node[tool, below=0.35cm of sec, xshift=-0.3cm] (ban) {Bandit};
-\node[tool, right=0.08cm of ban] (sem) {Semgrep};
-\node[tool, below=0.35cm of qual] (pyl) {Pylint};
-\node[tool, below=0.35cm of perf] (rad) {Radon};
-\node[tool, below=0.35cm of cov] (covt) {Coverage.py};
+%% Tool nodes under their respective agents
+\node[tool, below=0.4cm of sec, xshift=-1.1cm] (ban)  {Bandit};
+\node[tool, below=0.4cm of sec, xshift= 1.1cm] (sem)  {Semgrep};
+\node[tool, below=0.4cm of qual]                (pyl)  {Pylint/ESLint};
+\node[tool, below=0.4cm of perf]                (rad)  {Radon};
+\node[tool, below=0.4cm of cov]                 (covt) {Coverage.py};
 
-% LLM Layer
-\node[llm, below=0.65cm of pyl, xshift=0.4cm] (llm) {\textbf{LLM Layer}: Groq API $\rightarrow$ LLaMA 3.1 (70B) --- Explanations \& Fix Suggestions};
+%% LLM layer -- centered at x=0; pyl is at x=-1.75cm so xshift=+1.75cm re-centers
+\node[llm, below=0.65cm of pyl, xshift=1.75cm] (llm)
+    {\textbf{LLM Layer}: Groq API $\rightarrow$ LLaMA 3.1 (70B) \quad|\quad
+     Context-Aware Explanations \& Fix Suggestions};
 
-% Arrows
+%% Arrows -- layer flow
 \draw[arr] (pres) -- (api);
-\draw[arr] (api) -- (ctx);
-\draw[arr] (ctx.south) -- ++(0,-0.2) -| (sec.north);
-\draw[arr] (ctx.south) -- ++(0,-0.2) -| (qual.north);
-\draw[arr] (ctx.south) -- ++(0,-0.2) -| (perf.north);
-\draw[arr] (ctx.south) -- ++(0,-0.2) -| (cov.north);
-\draw[arr] (sec) -- (ban);
-\draw[arr] (sec) -- (sem);
-\draw[arr] (qual) -- (pyl);
-\draw[arr] (perf) -- (rad);
-\draw[arr] (cov) -- (covt);
-\draw[arr] (ban.south) |- (llm.west);
-\draw[arr] (covt.south) |- (llm.east);
+\draw[arr] (api)  -- (ctx);
+
+%% Context to agents (fan out)
+\foreach \ag in {sec, qual, perf, cov}
+    \draw[arr] (ctx.south) -- ++(0,-0.15) -| (\ag.north);
+
+%% Agents to tools
+\draw[arr] (sec.south)  -- ++(0,-0.12) -| (ban.north);
+\draw[arr] (sec.south)  -- ++(0,-0.12) -| (sem.north);
+\draw[arr] (qual.south) -- (pyl.north);
+\draw[arr] (perf.south) -- (rad.north);
+\draw[arr] (cov.south)  -- (covt.north);
+
+%% Tools to LLM (each tool connects straight down to LLM at its x-position)
+\draw[arr] (ban.south)  -- (llm.north -| ban.south);
+\draw[arr] (sem.south)  -- (llm.north -| sem.south);
+\draw[arr] (pyl.south)  -- (llm.north -| pyl.south);
+\draw[arr] (rad.south)  -- (llm.north -| rad.south);
+\draw[arr] (covt.south) -- (llm.north -| covt.south);
 
 \end{tikzpicture}
-}%
-\caption{Layered architecture of CodeGuardian showing the five system layers, four specialist agents, their associated static analysis tools, and the LLM enhancement layer.}
+\caption{Layered architecture of CodeGuardian. Four specialist agents run in parallel, each
+  employing domain-specific static analysis tools for deterministic detection. All findings
+  are augmented by the LLM Enhancement Layer, which generates context-aware explanations
+  and actionable fix suggestions.}
 \label{fig:architecture}
-\end{figure}
+\end{figure*}
 
-The \textbf{Presentation Layer} provides three entry points: a React 18 web interface for interactive analysis, a command-line interface (CLI) for scripting and local use, and a GitHub Actions integration for automated CI/CD pipeline analysis. The \textbf{API and Orchestration Layer} is built on FastAPI (Python 3.13) and manages job scheduling, background task execution, and the coordination of the four specialist agents through the \texttt{AnalysisRunner} module. The \textbf{Context Detection} module automatically inspects the repository to determine programming languages present, frameworks used (Django, Flask, FastAPI, React, Express, etc.), project type (web application, medical device, financial system), and whether the application is public-facing---information that is critical for context-aware severity assessment.
+The \textbf{Presentation Layer} provides three entry points: a React 18 web interface for interactive analysis, a command-line interface (CLI) for scripting and local use, and a GitHub Actions integration for automated CI/CD pipeline analysis. The \textbf{API and Orchestration Layer} is built on FastAPI (Python 3.13) and manages job scheduling, background task execution, and the coordination of the four specialist agents through the \texttt{Anal\-y\-sis\-Run\-ner} module. The \textbf{Context Detection} module automatically inspects the repository to determine programming languages present, frameworks used (Django, Flask, FastAPI, React, Express, etc.), project type (web application, medical device, financial system), and whether the application is public-facing---information that is critical for context-aware severity assessment.
 
-The \textbf{Agent Layer} consists of four specialist agents, each inheriting from a common \texttt{BaseAgent} abstract class that defines the interface for analysis, LLM integration, and issue reporting. The agents operate independently on the same codebase but produce a unified set of \texttt{Issue} objects with standardized fields for severity, category, file location, line number, and description. The \textbf{LLM Enhancement Layer} uses the Groq API to access LLaMA 3.1 (70B parameters) with free-tier access and fast inference (~500ms per request). The \texttt{ExplanationEngine} module formats context-aware prompts that include the issue details, surrounding code snippet, project context, and file purpose, generating human-readable explanations and fix suggestions.
+The \textbf{Agent Layer} consists of four specialist agents, each inheriting from a common \texttt{BaseAgent} abstract class that defines the interface for analysis, LLM integration, and issue reporting. The agents operate independently on the same codebase but produce a unified set of \texttt{Issue} objects with standardized fields for severity, category, file location, line number, and description. The \textbf{LLM Enhancement Layer} uses the Groq API to access LLaMA 3.1 (70B parameters) with free-tier access and fast inference (~500ms per request). The \texttt{Ex\-pla\-na\-tion\-En\-gine} module formats context-aware prompts that include the issue details, surrounding code snippet, project context, and file purpose, generating human-readable explanations and fix suggestions.
+
+Figure~\ref{fig:pipeline} shows the four-phase execution pipeline in detail.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[%
+    node distance=0.4cm,
+    phase/.style={draw, rounded corners, fill=gray!15, minimum width=3.0cm,
+                  minimum height=0.75cm, align=center, thick, font=\small\bfseries},
+    step/.style={draw, rounded corners, fill=white, minimum width=2.8cm,
+                 minimum height=0.6cm, align=center, font=\footnotesize},
+    parallelbox/.style={draw, dashed, rounded corners, inner sep=5pt, fill=blue!5},
+    arr/.style={-{Stealth[length=2.5mm]}, thick},
+    smallarr/.style={-{Stealth[length=2mm]}}
+]
+
+%% Phase 1: Setup
+\node[phase, fill=gray!20] (p1) at (0,0) {Phase 1: Setup};
+\node[step, below=0.25cm of p1] (s1a) {Clone Repository};
+\node[step, below=0.2cm of s1a] (s1b) {Detect Languages};
+\node[step, below=0.2cm of s1b] (s1c) {Build Context};
+\node[step, below=0.2cm of s1c] (s1d) {Dependency Audit};
+\draw[smallarr] (s1a)--(s1b); \draw[smallarr] (s1b)--(s1c); \draw[smallarr] (s1c)--(s1d);
+
+%% Phase 2: Analysis (parallel)
+\node[phase, fill=blue!15, right=2.2cm of p1] (p2) {Phase 2: Analysis};
+\node[step, below=0.25cm of p2, fill=blue!8] (s2a) {Security Agent};
+\node[step, below=0.2cm of s2a, fill=blue!8] (s2b) {Quality Agent};
+\node[step, below=0.2cm of s2b, fill=blue!8] (s2c) {Performance Agent};
+\node[step, below=0.2cm of s2c, fill=blue!8] (s2d) {Coverage Agent};
+%% Draw fit box on background layer so it does not paint over the step nodes
+\begin{pgfonlayer}{background}
+  \node[parallelbox, fit=(s2a)(s2b)(s2c)(s2d)] (parbox) {};
+\end{pgfonlayer}
+\node[font=\footnotesize\itshape, below=0.08cm of parbox] {all 4 run in parallel};
+
+%% Phase 3: Synthesis
+\node[phase, fill=yellow!25, right=2.2cm of p2] (p3) {Phase 3: Synthesis};
+\node[step, below=0.25cm of p3] (s3a) {Orchestrate \& Dedup};
+\node[step, below=0.2cm of s3a] (s3b) {Verify Findings};
+\node[step, below=0.2cm of s3b] (s3c) {AI Review \& Score};
+\draw[smallarr] (s3a)--(s3b); \draw[smallarr] (s3b)--(s3c);
+
+%% Phase 4: Report
+\node[phase, fill=green!15, right=2.2cm of p3] (p4) {Phase 4: Report};
+\node[step, below=0.25cm of p4] (s4a) {Aggregate Results};
+\node[step, below=0.2cm of s4a] (s4b) {JSON / PDF Export};
+\node[step, below=0.2cm of s4b] (s4c) {SARIF / CI Badge};
+\draw[smallarr] (s4a)--(s4b); \draw[smallarr] (s4b)--(s4c);
+
+%% Phase transition arrows (simple horizontal connectors at phase-header level)
+\draw[arr] (p1.east) -- (p2.west);
+\draw[arr] (p2.east) -- (p3.west);
+\draw[arr] (p3.east) -- (p4.west);
+
+\end{tikzpicture}
+\caption{CodeGuardian's four-phase analysis pipeline. Phase~2 runs all four specialist agents si\-mul\-ta\-neous\-ly in separate threads, then Phase~3 (Synthesis) orchestrates cross-agent deduplication, heuristic verification, and AI-powered scoring before report generation.}
+\label{fig:pipeline}
+\end{figure*}
 
 \subsection{Multi-Agent Analysis Framework}
 \label{sec:agents}
@@ -299,7 +366,7 @@ We justify the use of a multi-agent framework based on three principles establis
 
 Each of CodeGuardian's four agents employs specific techniques justified by their suitability for the target analysis dimension:
 
-\textbf{Security Agent.} This agent employs two complementary static analysis tools. \textit{Bandit}~\cite{bandit} is used for Python-specific security analysis, providing coverage of CWE categories including SQL injection (CWE-89), command injection (CWE-78), hardcoded credentials (CWE-259), weak cryptography (CWE-327, CWE-330), and insecure deserialization (CWE-502). We chose Bandit because it is the de facto standard for Python security analysis, trusted by organizations including Google and Mozilla, with low false-positive rates on Python code. \textit{Semgrep}~\cite{semgrep} is used for multi-language pattern matching across 15+ languages, supporting custom security rules and OWASP Top 10 detection. We chose Semgrep because of its language-agnostic rule engine and its ability to express complex code patterns using a syntax similar to the target language.
+\textbf{Security Agent.} This agent employs two complementary static analysis tools. \textit{Bandit}~\cite{bandit} is used for Python-specific security analysis, providing coverage of CWE categories including SQL injection (CWE-89), command injection (CWE-78), hardcoded credentials (CWE-259), weak cryptography (CWE-327, CWE-330), and insecure de\-serial\-iza\-tion (CWE-502). We chose Bandit because it is the de facto standard for Python security analysis, trusted by organizations including Google and Mozilla, with low false-positive rates on Python code. \textit{Semgrep}~\cite{semgrep} is used for multi-language pattern matching across 15+ languages, supporting custom security rules and OWASP Top 10 detection. We chose Semgrep because of its language-agnostic rule engine and its ability to express complex code patterns using a syntax similar to the target language.
 
 \textbf{Code Quality Agent.} This agent uses \textit{Pylint} for Python code quality analysis, detecting PEP~8 style violations, code smells, naming convention issues, and maintainability problems. Pylint was selected because it provides the most comprehensive quality analysis for Python among freely available tools, covering over 400 distinct code quality rules. For JavaScript and TypeScript analysis, the agent integrates \textit{ESLint}, the industry-standard linting tool for the JavaScript ecosystem.
 
@@ -317,7 +384,7 @@ The hybrid methodology is the central technical contribution of CodeGuardian. Th
     \item \textbf{LLMs} provide contextual understanding, natural language explanation, and cross-language flexibility, but are prone to hallucination when used for primary detection.
 \end{itemize}
 
-CodeGuardian's hybrid pipeline operates as follows: (1)~static analysis tools detect issues with deterministic precision; (2)~each detected issue is paired with its surrounding code context (2 lines above and below) and project metadata; (3)~the \texttt{ExplanationEngine} constructs a structured prompt containing the issue type, severity, code snippet, file purpose, and project context; (4)~the Groq API (LLaMA 3.1) generates a human-readable explanation, a severity justification, and an actionable fix suggestion; (5)~the augmented issue is assigned a context-adjusted severity based on project type and criticality. This pipeline ensures that detection remains deterministic and hallucination-free, while explanations leverage the full semantic understanding of modern LLMs.
+CodeGuardian's hybrid pipeline operates as follows: (1)~static analysis tools detect issues with deterministic precision; (2)~each detected issue is paired with its surrounding code context (2 lines above and below) and project metadata; (3)~the \texttt{Ex\-pla\-na\-tion\-En\-gine} constructs a structured prompt containing the issue type, severity, code snippet, file purpose, and project context; (4)~the Groq API (LLaMA 3.1) generates a human-readable explanation, a severity justification, and an actionable fix suggestion; (5)~the augmented issue is assigned a context-adjusted severity based on project type and criticality. This pipeline ensures that detection remains deterministic and hallucination-free, while explanations leverage the full semantic understanding of modern LLMs.
 
 We chose the Groq API with LLaMA 3.1 (70B parameters) for the LLM component for three reasons: (1)~it provides free-tier access with 30 requests per minute, making CodeGuardian accessible to individual developers and open-source projects; (2)~Groq's custom Language Processing Unit (LPU) hardware achieves inference latency of approximately 500ms per request, enabling near-real-time augmentation; and (3)~LLaMA 3.1 has demonstrated strong performance on code understanding and explanation tasks in benchmarks such as StackEval~\cite{shah2024stackeval}.
 
@@ -329,7 +396,7 @@ CodeGuardian differs from existing approaches in several fundamental ways. First
 \subsection{Advantages and Benefits}
 \label{sec:advantages}
 
-CodeGuardian offers several concrete advantages over existing approaches. From a \textbf{problem-solving perspective}, the multi-agent architecture ensures comprehensive coverage across four quality dimensions simultaneously, eliminating the fragmentation that forces developers to manually integrate outputs from disparate tools. The hybrid methodology reduces false-positive burden by providing LLM explanations that help developers quickly distinguish genuine issues from spurious warnings, addressing the primary adoption barrier identified by Johnson et al.~\cite{johnson2013don}. Context-aware severity assessment ensures that developers working on safety-critical systems (medical devices, financial platforms) see appropriately elevated priorities for security issues, while developers working on internal tools are not overwhelmed by warnings better suited to production-facing applications.
+CodeGuardian offers several concrete advantages over existing approaches. From a \textbf{problem-solving perspective}, the multi-agent architecture ensures comprehensive coverage across four quality dimensions si\-mul\-ta\-neous\-ly, eliminating the fragmentation that forces developers to manually integrate outputs from disparate tools. The hybrid methodology reduces false-positive burden by providing LLM explanations that help developers quickly distinguish genuine issues from spurious warnings, addressing the primary adoption barrier identified by Johnson et al.~\cite{johnson2013don}. Context-aware severity assessment ensures that developers working on safety-critical systems (medical devices, financial platforms) see appropriately elevated priorities for security issues, while developers working on internal tools are not overwhelmed by warnings better suited to production-facing applications.
 
 From a \textbf{competitive perspective} against other approaches in the literature, CodeGuardian provides three unique advantages. First, by combining static analysis with LLMs rather than relying on either alone, CodeGuardian achieves both the precision of rule-based detection and the accessibility of natural language explanation---a combination no existing system offers. Second, CodeGuardian operates at zero cost using free-tier APIs and open-source tools, whereas most LLM-based research systems require expensive proprietary models (GPT-4 costs \$30--60 per million tokens). Third, CodeGuardian is production-ready with a complete web interface, RESTful API, and CI/CD integration, bridging the gap between academic prototypes and practically deployable tools. Most systems reviewed in Section~\ref{sec:related} exist only as research prototypes without user-facing interfaces or workflow integration.
 
@@ -349,7 +416,37 @@ We plan to use a combination of established benchmarks and a custom-curated data
 
 \textbf{Established Benchmarks.} For vulnerability detection evaluation, we will use the \textit{OWASP Benchmark Project}~\cite{owaspbenchmark}, which provides a standardized Java web application containing 2{,}740 test cases across 11 vulnerability categories with known ground-truth classifications (true positive/false positive). While CodeGuardian's static analysis tools are multi-language, the OWASP Benchmark provides the most widely accepted ground truth for security tool evaluation. We will also use the \textit{Juliet Test Suite}~\cite{juliet} from NIST's Software Assurance Reference Dataset (SARD), which contains 81{,}056 test cases covering 118~CWE categories in C/C++ and Java, for evaluating Semgrep's multi-language detection capabilities.
 
-\textbf{Custom Evaluation Dataset.} To evaluate CodeGuardian's multi-dimensional analysis capabilities---spanning security, quality, performance, and coverage---we will curate a custom dataset of 50 open-source Python and JavaScript projects from GitHub. Projects will be selected across five categories: (1)~web applications (Django, Flask, Express), (2)~API services (FastAPI, Node.js), (3)~data processing pipelines, (4)~machine learning projects, and (5)~command-line tools. For each project, we will document the known issues across all four dimensions using manual expert review, creating a ground truth against which CodeGuardian's findings can be validated. The selection criteria for projects include: minimum 500 lines of code, active maintenance within the last 12 months, presence of at least one known security vulnerability (verified through CVE databases or GitHub Security Advisories), and availability of a test suite for coverage analysis. We justify the creation of a custom dataset because no existing benchmark simultaneously covers security, quality, performance, and test coverage dimensions---existing benchmarks focus exclusively on vulnerability detection.
+\textbf{Custom Evaluation Dataset.} To evaluate CodeGuardian's multi-dimensional analysis capabilities---spanning security, quality, performance, and coverage---we will curate a custom dataset of 50 open-source Python and JavaScript projects from GitHub. Projects will be selected across five categories: (1)~web applications (Django, Flask, Express), (2)~API services (FastAPI, Node.js), (3)~data processing pipelines, (4)~machine learning projects, and (5)~command-line tools. For each project, we will document the known issues across all four dimensions using manual expert review, creating a ground truth against which CodeGuardian's findings can be validated. The selection criteria for projects include: minimum 500 lines of code, active maintenance within the last 12 months, presence of at least one known security vulnerability (verified through CVE databases or GitHub Security Advisories), and availability of a test suite for coverage analysis. We justify the creation of a custom dataset because no existing benchmark si\-mul\-ta\-neous\-ly covers security, quality, performance, and test coverage dimensions---existing benchmarks focus exclusively on vulnerability detection.
+
+\textbf{Preliminary System Validation.}
+Table~\ref{tab:realworld} presents Code\-Guardian analysis results from nine real-world repositories processed through the four-agent static analysis pipeline. The set spans well-known open-source projects (Part~A) and smaller real-world codebases of varying types (Part~B), confirming that the system operates correctly across diverse project sizes and language profiles. Full result records are archived in the project repository under \texttt{reports/}.
+
+\begin{table}[h]
+\caption{Code\-Guardian real-world analysis results. H/M/L = High/Medium/Low. Part~A: named OSS projects; Part~B: diverse real-world codebases.}
+\label{tab:realworld}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcrrrr}
+\toprule
+\textbf{Repository} & \textbf{Type} & \textbf{Total} & \textbf{H} & \textbf{M} & \textbf{L} \\
+\midrule
+\multicolumn{6}{l}{\textit{Part A -- Named open-source projects}} \\
+psf/requests    & HTTP lib    & 1{,}980 & 33 & 492 & 1{,}455 \\
+pallets/click   & CLI lib     & 2{,}870 & 65 & 434 & 2{,}371 \\
+pallets/flask   & Web lib     &   344   &  1 &   5 &   338   \\
+\midrule
+\multicolumn{6}{l}{\textit{Part B -- Diverse real-world projects}} \\
+ps4-exploit-host & Web server &   344   & 10 & 110 &   224   \\
+honeysat-api     & API svc    &   168   & 11 &  70 &    87   \\
+bliss-builder    & Web app    &   586   & 16 &  71 &   499   \\
+bAIWatch         & IoT/AI     &   451   &  4 &  55 &   392   \\
+IslanderHack     & Web app    &   397   &  3 &  52 &   342   \\
+airsense         & Data proc. &    35   &  0 &  11 &    24   \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Across the nine projects, Code\-Guardian identified 7{,}175 issues in total. The high issue counts in \textit{psf/requests} (1{,}980) and \textit{pallets/click} (2{,}870) are driven pre\-dom\-i\-nant\-ly by Bandit's conservative low-severity rules (e.g., B101 assert usage in test code), which dominate the Low category. This finding corroborates Johnson et al.'s observation~\cite{johnson2013don} that raw static analysis output is noisy, and directly motivates Code\-Guardian's context-aware verification and severity-adjustment pipeline: once the orchestration and verification phases filter confirmed issues, the actionable subset is sub\-stan\-tial\-ly smaller. High-severity findings ranged from 0 to 65 per project (mean~15.9), with the highest counts in \textit{pallets/click} (65 HIGH findings) and \textit{bliss-builder} (16), consistent with those projects' broader scope and dependency surface.
 
 \textbf{Developer Study.} To evaluate RQ2 (explanation quality) and RQ3 (severity relevance), we plan to conduct a developer study with 15--20 participants recruited from graduate computer science students and professional developers. Participants will evaluate CodeGuardian's output on a subset of the custom dataset, rating explanation quality, fix suggestion usefulness, and severity appropriateness on 5-point Likert scales. The study will use a within-subjects design where each participant evaluates the same issues with and without LLM augmentation, enabling paired statistical analysis.
 
@@ -377,7 +474,7 @@ Error Prone~\cite{habib2018many} & -- & 0.82 & 0.05 & 0.09 \\
 \end{tabular}
 \end{table}
 
-The performance data reveals two critical patterns that motivate CodeGuardian's design. First, machine learning-based approaches (Thapa et al., Sun et al.) achieve high precision and recall on their \emph{training distributions}, with F1 scores of 0.86--0.90 on curated vulnerability datasets. However, these results are obtained on binary classification tasks (vulnerable vs.\ not vulnerable) using fine-tuned models, which limits their generalizability to new vulnerability types and programming languages not represented in the training data. Sun et al.'s heterogeneous encoding ensemble achieves the highest reported F1 score of 0.90 by combining AST, CFG, and token representations, validating the ensemble principle that CodeGuardian also adopts at the tool and agent level. Second, traditional static analysis tools evaluated by Habib and Pradel~\cite{habib2018many} show dramatically lower recall (5--12\%) despite reasonable precision (71--82\%), confirming that individual static analysis tools miss the vast majority of real bugs. FindBugs detected only 9\% of known bugs in the Defects4J benchmark, while Error Prone detected only 5\%, despite both being widely used in industry. This finding is particularly significant: it demonstrates that running a single static analysis tool provides a false sense of security, as 88--95\% of real bugs go undetected.
+The performance data reveals two critical patterns that motivate CodeGuardian's design. First, machine learning-based approaches (Thapa et al., Sun et al.) achieve high precision and recall on their \emph{training distributions}, with F1 scores of 0.86--0.90 on curated vulnerability datasets. However, these results are obtained on binary classification tasks (vulnerable vs.\ not vulnerable) using fine-tuned models, which limits their gen\-er\-al\-iz\-abil\-ity to new vulnerability types and programming languages not represented in the training data. Sun et al.'s het\-ero\-ge\-neous encoding ensemble achieves the highest reported F1 score of 0.90 by combining AST, CFG, and token representations, validating the ensemble principle that CodeGuardian also adopts at the tool and agent level. Second, traditional static analysis tools evaluated by Habib and Pradel~\cite{habib2018many} show dramatically lower recall (5--12\%) despite reasonable precision (71--82\%), confirming that individual static analysis tools miss the vast majority of real bugs. FindBugs detected only 9\% of known bugs in the Defects4J benchmark, while Error Prone detected only 5\%, despite both being widely used in industry. This finding is particularly significant: it demonstrates that running a single static analysis tool provides a false sense of security, as 88--95\% of real bugs go undetected.
 
 LLM-based repair approaches (Pearce et al.) show moderate performance with an F1 of 0.60, reflecting the inconsistency of LLMs when used for primary detection and repair. Their analysis found that repair success rates varied from less than 20\% for complex memory safety vulnerabilities to over 80\% for simple injection flaws, highlighting the unreliability of LLMs as standalone detection engines. This inconsistency is precisely why CodeGuardian uses LLMs only for explanation generation, where occasional imprecision is acceptable, rather than for detection, where deterministic accuracy is essential.
 
