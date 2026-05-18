@@ -10,8 +10,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -123,3 +123,37 @@ $RECYCLE.BIN/
 # Linux
 .directory
 .Trash-*
+
+claude.md
+
+# Throwaway helper scripts (one-off, not part of pipeline)
+/add_notes.py
+/regen_missing.py
+/run_express.py
+/run_fast_analysis.py
+/run_paper_analysis.py
+
+# Generated presentation artifacts (personal speaker prep, not source)
+CodeGuardian.pptx
+*.pptx
+paper/presentation.md
+paper/presentation_script.md
+paper/linkedin_post.md
+
+# LaTeX build artifacts
+*.aux
+*.fdb_latexmk
+*.fls
+*.out
+*.synctex.gz
+*.toc
+*.bbl
+*.blg
+*.lof
+*.lot
+paper/*.pdf
+paper/_minted-*/
+
+# Local report cache (already excluded above but be explicit)
+*.sarif
+
