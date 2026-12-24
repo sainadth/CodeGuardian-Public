@@ -2,13 +2,13 @@
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Languages](https://img.shields.io/badge/languages-15+-green.svg)](MULTI_LANGUAGE_SUPPORT.md)
+[![Languages](https://img.shields.io/badge/languages-multiple-green.svg)](docs/MULTI_LANGUAGE_SUPPORT.md)
 
 **Graduate Capstone Project - Nexus**
 
 Revolutionary multi-agent system that coordinates specialist AI agents to provide comprehensive code review with security, performance, quality, and testing analysis.
 
-**🌐 Now supports 15+ programming languages:** Python, JavaScript, TypeScript, Java, Go, Rust, C/C++, Ruby, PHP, C#, Kotlin, Swift, Scala, and more!
+**🌐 Languages it can scan:** Python, JavaScript, TypeScript, Java, Go, Rust, C/C++, Ruby, PHP, C#, Kotlin, Swift and Scala. The evaluation repositories contained Python, JavaScript/JSX and Shell, so the other languages are supported but not evaluated.
 
 ---
 
@@ -73,7 +73,7 @@ python main.py --repo https://github.com/user/repo --max-files 50 --no-llm
 ## 📋 Features
 
 ### ✅ Phase 1 - Core Analysis
-✅ **Multi-Language Support** - 15+ languages (Python, JS, TS, Java, Go, Rust, C/C++, etc.)  
+✅ **Multi-Language Support** - Python, JS, TS, Java, Go, Rust, C/C++ and others  
 ✅ **Security Agent** - Bandit + Semgrep, OWASP Top 10 detection  
 ✅ **Quality Agent** - Pylint + ESLint + Semgrep for code quality  
 ✅ **Performance Agent** - Radon + Semgrep for complexity analysis  
@@ -319,7 +319,7 @@ python main.py examples/vulnerable_code.py
 
 ## 📚 Documentation
 
-- [Multi-Language Support Guide](MULTI_LANGUAGE_SUPPORT.md) - 15+ languages supported!
+- [Multi-Language Support Guide](docs/MULTI_LANGUAGE_SUPPORT.md)
 - [Web Application Guide](WEB_APP_README.md) - Full web interface documentation
 - [GitHub Actions Setup](GITHUB_ACTIONS_SETUP.md) - CI/CD integration
 - [Full Project Details](project.md)
